@@ -193,7 +193,7 @@ const propertiesToSchema = (checker, type, depth, seen, accept) => {
 	const entries = [];
 	for (const property of checker.getPropertiesOfType(type)) {
 		const declaration = property.valueDeclaration ?? property.declarations?.[0];
-		if (!declaration || !accept(declaration, property)) {
+		if (!declaration || property.name.startsWith('__@') || !accept(declaration, property)) {
 			continue;
 		}
 		const propertyType = checker.getTypeOfSymbolAtLocation(property, declaration);
