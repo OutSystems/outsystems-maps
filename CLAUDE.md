@@ -68,12 +68,12 @@ src/
 ### Map Provider Architecture
 
 The library supports two map providers selected at runtime:
-- **Google Maps:** Requires API key, provides full Google Maps JavaScript API capabilities (geocoding, places search, marker clustering via `@googlemaps/markerclusterer` v2.6.2, advanced markers, directions via Google Routes API)
-- **Leaflet:** Open-source library for mobile-friendly interactive maps (v1.9.4 bundled in `src/Files/Leaflet/`; `Leaflet.min.js` is ~202 KB minified, ~49 KB gzipped; no dependencies), uses OpenStreetMap tiles (no API key required), extensible with Leaflet plugins
+- **Google Maps:** Requires API key, provides full Google Maps JavaScript API capabilities (geocoding, places search, marker clustering via `@googlemaps/markerclusterer` (version in `package.json`), advanced markers, directions via Google Routes API)
+- **Leaflet:** Open-source library for mobile-friendly interactive maps (bundled in `src/Files/Leaflet/`, version in its `README.MD`; no dependencies), uses OpenStreetMap tiles (no API key required), extensible with Leaflet plugins
 
 Provider selection happens in `OSFramework/Maps/OSMap/Factory.ts` via `MapFactory.MakeMap()`. All provider-specific code is isolated in `Providers/` directories.
 
-**Directions/Routing:** Both providers support calculating routes between points. Google uses Routes API (`routes.googleapis.com/directions/v2:computeRoutes`). Leaflet uses [Leaflet Routing Machine](https://github.com/perliedman/leaflet-routing-machine) v3.2.12 with pluggable backends (OSRM default, plus GraphHopper/TomTom extensions in `Files/Leaflet/Directions/`). See [ARCHITECTURE.md External Integrations table](./ARCHITECTURE.md#external-integrations) for integration details.
+**Directions/Routing:** Both providers support calculating routes between points. Google uses Routes API (`routes.googleapis.com/directions/v2:computeRoutes`). Leaflet uses [Leaflet Routing Machine](https://github.com/perliedman/leaflet-routing-machine) (bundled, version in `src/Files/Leaflet/README.MD`) with pluggable backends (OSRM default, plus GraphHopper/TomTom extensions in `Files/Leaflet/Directions/`). See [ARCHITECTURE.md External Integrations table](./ARCHITECTURE.md#external-integrations) for integration details.
 
 **Drawing Tools:** Both providers support interactive drawing and editing of geometries:
 - **Google:** Uses Terra Draw (`src/Providers/DrawingTools/TerraDraw/`) by default; the legacy Drawing Manager implementation (`src/Providers/Maps/Google/DrawingTools/`) is used only when `useTerraDraw` is false and Google Maps is below v3.65
