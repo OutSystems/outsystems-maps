@@ -17,8 +17,8 @@
  * no dates and no package version (the release task bumps the version in a
  * [skip ci] commit without regenerating, which would break --check).
  */
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const ts = require('typescript');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -44,7 +44,7 @@ const createProgram = () => {
 	return ts.createProgram(parsed.fileNames, options);
 };
 
-const relativeFile = (node) => path.relative(ROOT, node.getSourceFile().fileName).replace(/\\/g, '/');
+const relativeFile = (node) => path.relative(ROOT, node.getSourceFile().fileName).replaceAll('\\', '/');
 
 /** Dotted namespace path of a node, e.g. OSFramework.Maps.Enum */
 const namespaceOf = (node) => {
@@ -67,7 +67,7 @@ const isPublicInstanceMember = (declaration) =>
 
 const walk = (program, visit) => {
 	for (const sourceFile of program.getSourceFiles()) {
-		if (sourceFile.isDeclarationFile || !sourceFile.fileName.startsWith(ROOT.replace(/\\/g, '/'))) {
+		if (sourceFile.isDeclarationFile || !sourceFile.fileName.startsWith(ROOT.replaceAll('\\', '/'))) {
 			continue;
 		}
 		const recurse = (node) => {
@@ -83,7 +83,14 @@ const walk = (program, visit) => {
 const docOf = (checker, symbol) =>
 	ts.displayPartsToString(symbol.getDocumentationComment(checker)).replace(/\r\n?/g, '\n').trim();
 
-const byKey = (entries) => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const compareStrings = (a, b) => {
+	if (a < b) {
+		return -1;
+	}
+	return a > b ? 1 : 0;
+};
+
+const byKey = (entries) => Object.fromEntries(entries.sort(([a], [b]) => compareStrings(a, b)));
 
 // ---------------------------------------------------------------------------
 // Type -> JSON Schema
@@ -103,18 +110,21 @@ const isExternalType = (type) => {
 	);
 };
 
-const typeToSchema = (checker, type, depth, seen) => {
-	const { flags } = type;
+const isEnumType = (type) => isEnumUnion(type) || (type.flags & ts.TypeFlags.EnumLiteral && type.isLiteral());
 
-	if (isEnumUnion(type) || (flags & ts.TypeFlags.EnumLiteral && type.isLiteral())) {
-		const members = type.isUnion() ? type.types : [type];
-		const values = members.map((member) => member.value);
-		return {
-			type: typeof values[0] === 'number' ? 'number' : 'string',
-			enum: values,
-			'x-ts-type': typeName(checker, type),
-		};
-	}
+const enumToSchema = (checker, type) => {
+	const members = type.isUnion() ? type.types : [type];
+	const values = members.map((member) => member.value);
+	return {
+		type: typeof values[0] === 'number' ? 'number' : 'string',
+		enum: values,
+		'x-ts-type': typeName(checker, type),
+	};
+};
+
+/** Schema for string, number and boolean types, or undefined when `type` is none of them. */
+const primitiveToSchema = (type) => {
+	const { flags } = type;
 	if (flags & ts.TypeFlags.StringLike) {
 		return type.isStringLiteral() ? { const: type.value } : { type: 'string' };
 	}
@@ -124,46 +134,56 @@ const typeToSchema = (checker, type, depth, seen) => {
 	if (flags & ts.TypeFlags.BooleanLike) {
 		return { type: 'boolean' };
 	}
+	return undefined;
+};
+
+const unionToSchema = (checker, type, depth, seen) => {
+	const members = type.types.filter(
+		(member) =>
+			!(member.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) &&
+			// Callable alternatives (e.g. `number | (() => number)`) are not JSON values.
+			!(member.flags & ts.TypeFlags.Object && member.getCallSignatures().length > 0)
+	);
+	if (members.every((member) => member.flags & ts.TypeFlags.BooleanLike)) {
+		return { type: 'boolean' };
+	}
+	const schemas = members.map((member) => typeToSchema(checker, member, depth, seen));
+	return schemas.length === 1 ? schemas[0] : { anyOf: schemas };
+};
+
+const objectToSchema = (checker, type, depth, seen) => {
+	if (type.getCallSignatures().length > 0) {
+		return {};
+	}
+	// Types from third-party typings (google.maps, leaflet, ...) are huge and not part of this library.
+	if (isExternalType(type) || depth >= MAX_OBJECT_DEPTH || seen.has(type)) {
+		return { type: 'object', 'x-ts-type': typeName(checker, type) };
+	}
+	const nextSeen = new Set(seen).add(type);
+	return {
+		type: 'object',
+		'x-ts-type': typeName(checker, type),
+		properties: propertiesToSchema(checker, type, depth + 1, nextSeen, (declaration) => !isMethodLike(declaration)),
+	};
+};
+
+const typeToSchema = (checker, type, depth, seen) => {
+	if (isEnumType(type)) {
+		return enumToSchema(checker, type);
+	}
+	const primitive = primitiveToSchema(type);
+	if (primitive) {
+		return primitive;
+	}
 	if (type.isUnion()) {
-		const members = type.types.filter(
-			(member) =>
-				!(member.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) &&
-				// Callable alternatives (e.g. `number | (() => number)`) are not JSON values.
-				!(member.flags & ts.TypeFlags.Object && member.getCallSignatures().length > 0)
-		);
-		if (members.every((member) => member.flags & ts.TypeFlags.BooleanLike)) {
-			return { type: 'boolean' };
-		}
-		const schemas = members.map((member) => typeToSchema(checker, member, depth, seen));
-		return schemas.length === 1 ? schemas[0] : { anyOf: schemas };
+		return unionToSchema(checker, type, depth, seen);
 	}
 	if (checker.isArrayType(type)) {
 		const [element] = checker.getTypeArguments(type);
 		return { type: 'array', items: element ? typeToSchema(checker, element, depth, seen) : {} };
 	}
-	if (flags & ts.TypeFlags.Object) {
-		if (type.getCallSignatures().length > 0) {
-			return {};
-		}
-		// Types from third-party typings (google.maps, leaflet, ...) are huge and not part of this library.
-		if (isExternalType(type)) {
-			return { type: 'object', 'x-ts-type': typeName(checker, type) };
-		}
-		if (depth >= MAX_OBJECT_DEPTH || seen.has(type)) {
-			return { type: 'object', 'x-ts-type': typeName(checker, type) };
-		}
-		const nextSeen = new Set(seen).add(type);
-		return {
-			type: 'object',
-			'x-ts-type': typeName(checker, type),
-			properties: propertiesToSchema(
-				checker,
-				type,
-				depth + 1,
-				nextSeen,
-				(declaration) => !isMethodLike(declaration)
-			),
-		};
+	if (type.flags & ts.TypeFlags.Object) {
+		return objectToSchema(checker, type, depth, seen);
 	}
 	return {};
 };
@@ -300,7 +320,7 @@ const buildApi = (program, checker) => {
 	return byKey(
 		[...apis].map(([namespace, { sources, functions }]) => [
 			namespace,
-			{ 'x-source': [...sources].sort(), functions: byKey(functions) },
+			{ 'x-source': [...sources].sort(compareStrings), functions: byKey(functions) },
 		])
 	);
 };
@@ -401,7 +421,7 @@ const main = () => {
 
 	if (process.argv.includes('--check')) {
 		const stale = outputs.filter(([file, text]) => {
-			const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : '';
+			const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n') : '';
 			return current !== text;
 		});
 		if (stale.length > 0) {
