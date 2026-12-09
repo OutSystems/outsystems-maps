@@ -127,7 +127,7 @@ npm run local -- --browsers=chrome --environment=dev --map=web
 
 ### TypeScript
 
-- **Target:** ES2017, compiled to AMD module
+- **Target:** ES2020, compiled to AMD module
 - **Output:** Single file at `dist/OutSystemsMaps.js` (configured in `tsconfig.json`)
 - **Style:** Strict ESLint rules enforced (`.eslintrc.json`)
 
