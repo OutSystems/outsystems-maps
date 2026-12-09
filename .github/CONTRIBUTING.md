@@ -82,7 +82,7 @@ The PR template requires:
 
 **Before Submitting:**
 1. Test locally: `npm run dev`
-2. Build succeeds: `npm run build`
+2. Build succeeds: `npm run build` (if it reports stale `llms-full.txt` or `schemas/`, run `npm run llms:generate` / `npm run schemas:generate` and commit the result)
 3. No ESLint errors: `npm run lint`
 4. Add JSDoc comments (type `/**` above functions)
 
@@ -94,7 +94,12 @@ The PR template requires:
 |---------|-------------|
 | `npm run setup` | Install dependencies and start dev server |
 | `npm run dev` | Start development server with hot reload at http://localhost:3000 |
-| `npm run build` | Production build: clean + transpile + lintfix + lint |
+| `npm run build` | `build:local` + `llms:check` + `schemas:check` (what CI runs) |
+| `npm run build:local` | Production build: clean + transpile + lintfix + lint |
+| `npm run llms:generate` | Regenerate `llms-full.txt` from the repo docs |
+| `npm run llms:check` | Fail if `llms-full.txt` is stale |
+| `npm run schemas:generate` | Regenerate `schemas/*.json` (API metadata and config JSON Schema) from `src/` |
+| `npm run schemas:check` | Fail if `schemas/*.json` are stale |
 | `npm run lint` | Check code style (ESLint) |
 | `npm run lintfix` | Auto-fix ESLint issues |
 | `npm run prettier` | Format all JS/TS/CSS files |

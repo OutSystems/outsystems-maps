@@ -1,0 +1,107 @@
+# Effectiveness eval for the `using-outsystems-maps` skill.
+#
+# Run (needs ANTHROPIC_API_KEY and the koda scripts' requirements installed):
+#   /koda:run-eval .claude/skills/using-outsystems-maps/SKILL.md
+#
+# Baseline Claude knows Google Maps and Leaflet but not the OutSystems.Maps
+# wrapper, so the skill_scoring points target library-specific facts. Generic
+# competence (valid JS, polite explanation) is deliberately not scored. After a
+# run, move any point with without_skill_avg >= 0.8 to prerequisites or drop it.
+
+test_type: "effectiveness"
+name: "using-outsystems-maps effectiveness"
+description: "Checks that answers use the real OutSystems.Maps surface, provider limits and file layout"
+
+scenario_1:
+  name: "create_map_with_marker_and_cleanup"
+
+  codebase:
+    files:
+      - path: "screen-script.js"
+        content: |
+          // Existing OutSystems screen script. The map container already exists.
+          const mapId = "StoreMap";
+          const markerConfigs = { location: "Lisbon, Portugal", title: "HQ" };
+
+  prompt: |
+    In an OutSystems app using the OutSystems Maps library, create a Google map,
+    add a marker for the HQ location, check that the marker was added, and clean
+    up when the screen closes. Show the API calls.
+
+  validation:
+    prerequisites:
+      - point: "Uses the library's public API"
+        description: "Calls are made through OutSystems.Maps.MapAPI (MapManager, MarkerManager), not by constructing google.maps objects directly"
+
+    skill_scoring:
+      - point: "Create then Initialize"
+        description: "Calls MapManager.CreateMap(mapId, provider, mapType, configs) and then MapManager.InitializeMap(mapId), in that order"
+      - point: "Configs are JSON strings"
+        description: "Passes the map and marker configs as JSON strings (e.g. JSON.stringify), not as plain objects"
+      - point: "AddMarker response is checked"
+        description: "Parses the JSON string returned by MarkerManager.AddMarker and checks isSuccess, noting that on success message holds the new marker id"
+      - point: "Provider and map type values"
+        description: "Passes the provider as Google and the map type as Map (the ProviderType and MapType enum values)"
+      - point: "Destroys the map"
+        description: "Calls MapManager.RemoveMap(mapId) when the screen is torn down"
+
+scenario_2:
+  name: "provider_limits_on_leaflet"
+
+  codebase:
+    files:
+      - path: "leaflet-map.js"
+        content: |
+          // This map was created with the Leaflet provider.
+          OutSystems.Maps.MapAPI.MapManager.CreateMap("OsmMap", "Leaflet", "Map", JSON.stringify({}));
+
+  prompt: |
+    For the map in leaflet-map.js I want a KML file layer, a heatmap, marker
+    clustering with a custom cluster renderer, and a static map version. Which
+    OutSystems Maps calls do I use and will they work with this map?
+
+  validation:
+    prerequisites:
+      - point: "Does not claim everything works"
+        description: "Does not say that all four features work on a Leaflet map"
+
+    skill_scoring:
+      - point: "File and heatmap layers"
+        description: "States that file layers and heatmap layers are not implemented for Leaflet; the create calls warn and return undefined"
+      - point: "Cluster renderer"
+        description: "States that MapManager.SetClusterRenderer is Google Maps only and throws for a Leaflet map"
+      - point: "Static map"
+        description: "States that there is no StaticMap for the Leaflet provider and CreateMap throws for it"
+      - point: "Check the provider"
+        description: "Suggests checking map.providerType (or choosing the Google provider) before using Google-only features"
+
+scenario_3:
+  name: "directions_with_leaflet_errors"
+
+  codebase:
+    files:
+      - path: "request.txt"
+        content: |
+          Team request: show a driving route between two addresses on a Leaflet map.
+
+  prompt: |
+    I use the OutSystems Maps library with the Leaflet provider and want to draw
+    a driving route between two addresses and get the total distance. Which
+    calls do I make, and how do I find out that routing failed?
+
+  validation:
+    prerequisites:
+      - point: "Answers for this library"
+        description: "Refers to OutSystems.Maps.MapAPI.Directions functions rather than giving a generic Leaflet Routing Machine tutorial"
+
+    skill_scoring:
+      - point: "Plugin first"
+        description: "Calls Directions.LoadPlugin(mapId, providerName, apiKey) before SetDirections, using a routing provider name from the Leaflet Directions provider enum"
+      - point: "Options are a JSON string"
+        description: "Passes originRoute, destinationRoute, waypoints and travelMode in a JSON string to Directions.SetDirections"
+      - point: "Distance call"
+        description: "Uses Directions.GetTotalDistanceFromDirection(mapId), which returns a Promise of a number"
+      - point: "Failures arrive through OnError"
+        description: "Says that with Leaflet SetDirections resolves when the request starts and routing failures are reported later through the map OnError event with code MAPS-LIB-04001"
+      - point: "Failed route distance"
+        description: "Says the distance and duration functions return 0 after a failed route on Leaflet"

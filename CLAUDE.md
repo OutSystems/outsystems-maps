@@ -15,12 +15,17 @@ OutSystems Maps is a TypeScript library providing a unified API for Google Maps 
 ```bash
 npm install              # Install dependencies
 npm run dev              # Start dev server at http://localhost:3000 with hot reload
-npm run build            # Production build: clean + transpile + lintfix + lint
+npm run build            # build:local, then llms:check and schemas:check (what CI runs)
+npm run build:local      # Production build: clean + transpile + lintfix + lint
+npm run llms:generate    # Regenerate llms-full.txt from the repo docs
+npm run schemas:generate # Regenerate schemas/*.json (API metadata, config JSON Schema) from src/
 npm run lint             # Check ESLint errors/warnings
 npm run lintfix          # Auto-fix ESLint issues
 npm run prettier         # Format all JS/TS/CSS files
 npm run docs             # Generate TypeDoc documentation
 ```
+
+**Generated agent context:** `llms-full.txt` and `schemas/*.json` are generated (`scripts/generate-llms-full.js`, `scripts/generate-schemas.js`) and committed. `npm run build` fails with the command to run when they are stale (`llms:check`, `schemas:check`); never edit them by hand. Regenerate after changing a public `OutSystems.Maps` function, an enum, a config class, `ErrorCodes.ts`, `CLAUDE.md`, `ARCHITECTURE.md`, `.github/CONTRIBUTING.md` or the consumer skill in `.claude/skills/using-outsystems-maps/`.
 
 **Build System:** Gulp-based. Check `gulpfile.js` and `gulp/Tasks/` for task definitions. TypeScript compiles to single file via `tsconfig.json` `outFile: "./dist/OutSystemsMaps.js"`.
 
@@ -131,6 +136,7 @@ Architectural decisions documented in `docs-internal/adr/`. Use `docs-internal/a
 - `ADR-0005-Self-Contained-Bundling-of-NPM-Only-Runtime-Libraries.md` - Bundles npm-only runtime libraries through the `external_libs` folder
 - `ADR-0006-Replace-Google-KmlLayer-with-deck-gl-FileLayer.md` - Replaces the Google KmlLayer with a deck.gl-based FileLayer
 - `ADR-0007-Fix-Leaflet-Directions-Route-Request-Lifecycle.md` - Leaflet Directions: cancels in-flight route requests before removing the control, one request per SetDirections, routing errors raise OnError once and never leave GetTotalDistance/Duration waiting
+- `ADR-0008-Generate-Agent-Context-From-Source.md` - Generates the schemas and `llms-full.txt` from the source and fails the build when they are stale
 
 ## PR Requirements
 

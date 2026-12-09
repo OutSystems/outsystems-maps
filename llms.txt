@@ -1,0 +1,32 @@
+# OutSystems Maps
+
+> TypeScript library that puts Google Maps and Leaflet/OpenStreetMap behind one public API (`OutSystems.Maps`) for OutSystems apps. It compiles to a single AMD module, `dist/OutSystemsMaps.js`. Configs cross the API as JSON strings; some functions return a JSON `{ isSuccess, message, code }` response and look-ups of unknown ids throw. Configuration and provider problems are raised through the `OnError` event with a `MAPS-*` code.
+
+Key facts for agents:
+
+- Three layers: `src/OSFramework/Maps` (provider-agnostic abstractions), `src/OutSystems` (public API), `src/Providers` (Google, Leaflet, Terra Draw and deck.gl implementations).
+- Providers are `Google` and `Leaflet`. Static maps, file layers, heatmap layers, marker clustering and search places exist for Google only.
+- Public functions are the exported functions of the `OutSystems.Maps` namespaces. The top-level `MapAPI.*` and `PlacesAPI.*` namespaces are deprecated forwarders.
+- There are no unit tests in this repository; verify with `npm run dev`, then `npm run build`.
+
+## Using the library
+
+- [Consumer skill](https://github.com/OutSystems/outsystems-maps/blob/dev/.claude/skills/using-outsystems-maps/SKILL.md): map lifecycle, provider differences, parts of a map, directions, events and common mistakes, with the source file for each.
+- [Public API sources](https://github.com/OutSystems/outsystems-maps/tree/dev/src/OutSystems/Maps): `MapAPI/` (MapManager, MarkerManager, ShapeManager, Directions, DrawingToolsManager, FileLayerManager, HeatmapLayerManager) and `PlacesAPI/`.
+- [API metadata](https://github.com/OutSystems/outsystems-maps/blob/dev/schemas/outsystems-maps.api.json): generated list of every public function with parameter types, all enums with values (including error codes) and the response constants.
+- [Config JSON Schema](https://github.com/OutSystems/outsystems-maps/blob/dev/schemas/outsystems-maps.config.schema.json): generated schema of every config class, per provider (all keys optional).
+- [Error codes](https://github.com/OutSystems/outsystems-maps/blob/dev/src/OSFramework/Maps/Enum/ErrorCodes.ts): every `MAPS-*` code.
+
+## Architecture and contributing
+
+- [ARCHITECTURE.md](https://github.com/OutSystems/outsystems-maps/blob/dev/ARCHITECTURE.md): the provider abstraction model and tenets T1 to T5, with evidence paths.
+- [CLAUDE.md](https://github.com/OutSystems/outsystems-maps/blob/dev/CLAUDE.md): repository structure, configuration and event flow, how to add a map feature or provider.
+- [CONTRIBUTING.md](https://github.com/OutSystems/outsystems-maps/blob/dev/.github/CONTRIBUTING.md): setup, branch and PR conventions, build and lint commands.
+- [Architecture decision records](https://github.com/OutSystems/outsystems-maps/blob/dev/docs-internal/adr/Readme.md): why the drawing tools, heatmap and file layers, bundling and directions behave as they do.
+
+## External references
+
+- [OutSystems Maps on Forge (O11)](https://www.outsystems.com/forge/component-overview/9909/outsystems-maps-o11)
+- [OutSystems Maps on Forge (ODC)](https://www.outsystems.com/forge/component-overview/15930/outsystems-maps-odc)
+- [OutSystems Maps Sample](https://www.outsystems.com/forge/component-overview/10984/outsystems-maps-sample)
+- [Maps pattern documentation (O11)](https://success.outsystems.com/Documentation/11/Developing_an_Application/Design_UI/Patterns/Using_Mobile_and_Reactive_Patterns/Map)
