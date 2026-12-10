@@ -30,7 +30,7 @@ const API_FILE = path.join(ROOT, 'schemas', 'outsystems-maps.api.json');
 
 const MODULE_NAME = 'OutSystemsMaps';
 const IDENTIFIER_SUFFIX = '.#IdentifierType';
-const JS_API_PATTERN = /OutSystems\.Maps(?:\.[A-Za-z0-9_]+)+/g;
+const JS_API_PATTERN = /OutSystems\.Maps(?:\.\w+)+/g;
 const MAX_ACTION_DEPTH = 4;
 
 // Order in which an agent should reach for the elements.
@@ -104,7 +104,21 @@ const cleanText = (text) => {
 	return clean === '' ? undefined : clean;
 };
 
-const dropUndefined = (value) => JSON.parse(JSON.stringify(value));
+// Same result as a JSON round trip (undefined fields dropped, undefined array
+// items as null), without serialising twice.
+const dropUndefined = (value) => {
+	if (Array.isArray(value)) {
+		return value.map((item) => (item === undefined ? null : dropUndefined(item)));
+	}
+	if (value !== null && typeof value === 'object') {
+		return Object.fromEntries(
+			Object.entries(value)
+				.filter(([, item]) => item !== undefined)
+				.map(([key, item]) => [key, dropUndefined(item)])
+		);
+	}
+	return value;
+};
 
 const argValue = (flag) => {
 	const index = process.argv.indexOf(flag);
@@ -175,42 +189,29 @@ const renderExpression = (expression, structureVars) => {
 	return structureVars.get(expression);
 };
 
-// Joins the structure attributes of the query (type as an opaque key) with the
-// Model API code (type as an expression) through the variable names the code
-// declares, so no name is ever guessed from casing.
-const buildKeyNames = (snapshot, code) => {
+const DATA_TYPE_ASSIGNMENT = /^(\w+)\.DataType = (.+);$/;
+
+// Reads Model API code line by line: the variables that name a structure (or
+// entity), the variables that declare an item (an attribute or a parameter),
+// and each type expression assigned to an item's DataType, reported through
+// onDataType(itemName, expression, structureVars) in code order.
+const readTypeDeclarations = (code, patterns, onDataType) => {
 	const structureVars = new Map();
-	const attributeVars = new Map();
-	const expressions = new Map();
+	const itemVars = new Map();
 	for (const raw of code.split('\n')) {
 		const line = raw.trim();
-		const structure = /^var (\w+) = eSpace\.CreateStructure\("(\w+)"\);$/.exec(line);
-		const attribute = /^var (\w+) = (\w+)\.CreateAttribute\("(\w+)"\);$/.exec(line);
-		const dataType = /^(\w+)\.DataType = (.+);$/.exec(line);
+		const structure = patterns.structure.exec(line);
+		const item = patterns.item.exec(line);
+		const dataType = DATA_TYPE_ASSIGNMENT.exec(line);
 		if (structure) {
 			structureVars.set(structure[1], structure[2]);
-		} else if (attribute) {
-			attributeVars.set(attribute[1], `${structureVars.get(attribute[2])}.${attribute[3]}`);
-		} else if (dataType && attributeVars.has(dataType[1])) {
-			expressions.set(attributeVars.get(dataType[1]), dataType[2]);
+		} else if (item) {
+			itemVars.set(item[1], patterns.nameOf(item, structureVars));
+		} else if (dataType && itemVars.has(dataType[1])) {
+			onDataType(itemVars.get(dataType[1]), dataType[2], structureVars);
 		}
 	}
-	const names = new Map();
-	for (const structure of snapshot.Structures) {
-		for (const attribute of structure.Attributes) {
-			const expression = expressions.get(`${structure.Name}.${attribute.Name}`);
-			const rendered = expression === undefined ? undefined : renderExpression(expression, structureVars);
-			if (rendered === undefined || !attribute.DataType.startsWith('2UmDm')) {
-				continue;
-			}
-			const known = names.get(attribute.DataType);
-			if (known !== undefined && known !== rendered) {
-				throw new Error(`Type key ${attribute.DataType} resolves to both ${known} and ${rendered}`);
-			}
-			names.set(attribute.DataType, rendered);
-		}
-	}
-	return names;
+	return structureVars;
 };
 
 const addKeyName = (names, key, rendered, where) => {
@@ -221,47 +222,67 @@ const addKeyName = (names, key, rendered, where) => {
 	names.set(key, rendered);
 };
 
+// Joins the structure attributes of the query (type as an opaque key) with the
+// Model API code (type as an expression) through the variable names the code
+// declares, so no name is ever guessed from casing.
+const buildKeyNames = (snapshot, code) => {
+	const expressions = new Map();
+	const structureVars = readTypeDeclarations(
+		code,
+		{
+			structure: /^var (\w+) = eSpace\.CreateStructure\("(\w+)"\);$/,
+			item: /^var (\w+) = (\w+)\.CreateAttribute\("(\w+)"\);$/,
+			nameOf: (match, vars) => `${vars.get(match[2])}.${match[3]}`,
+		},
+		(name, expression) => expressions.set(name, expression)
+	);
+	const names = new Map();
+	for (const structure of snapshot.Structures) {
+		for (const attribute of structure.Attributes) {
+			const where = `${structure.Name}.${attribute.Name}`;
+			const expression = expressions.get(where);
+			const rendered = expression === undefined ? undefined : renderExpression(expression, structureVars);
+			if (rendered !== undefined && attribute.DataType.startsWith('2UmDm')) {
+				addKeyName(names, attribute.DataType, rendered, where);
+			}
+		}
+	}
+	return names;
+};
+
+// A name declared with different types in one element (a nested action
+// reusing it) is ambiguous: it is left out rather than guessed.
+const unambiguousTypes = (expressions) =>
+	new Map([...expressions].filter(([, types]) => types.size === 1).map(([name, types]) => [name, [...types][0]]));
+
 // Same join for the parameters of a block or action: the query gives each
 // parameter's key, the element's own Model API code gives its type expression.
 // Only keys outside the module (built-in and list types) are learned here.
 const learnKeyNames = (names, element, code) => {
-	const structureVars = new Map();
-	const parameterVars = new Map();
 	const expressions = new Map();
-	for (const raw of code.split('\n')) {
-		const line = raw.trim();
-		const structure = /^var (\w+) = eSpace\.(?:Structures\.Named|CreateStructure)\("(\w+)"\);$/.exec(line);
-		const parameter = /^var (\w+) = \w+\.Create(?:Input|Output)Parameter\("(\w+)"\);$/.exec(line);
-		const dataType = /^(\w+)\.DataType = (.+);$/.exec(line);
-		if (structure) {
-			structureVars.set(structure[1], structure[2]);
-		} else if (parameter) {
-			parameterVars.set(parameter[1], parameter[2]);
-		} else if (dataType && parameterVars.has(dataType[1])) {
-			const rendered = renderExpression(dataType[2], structureVars);
-			const name = parameterVars.get(dataType[1]);
+	readTypeDeclarations(
+		code,
+		{
+			structure: /^var (\w+) = eSpace\.(?:Structures\.Named|CreateStructure)\("(\w+)"\);$/,
+			item: /^var (\w+) = \w+\.Create(?:Input|Output)Parameter\("(\w+)"\);$/,
+			nameOf: (match) => match[2],
+		},
+		(name, expression, structureVars) => {
+			const rendered = renderExpression(expression, structureVars);
 			if (rendered !== undefined) {
 				expressions.set(name, (expressions.get(name) ?? new Set()).add(rendered));
 			}
 		}
-	}
-	// A name declared with different types in one element (a nested action
-	// reusing it) is ambiguous: skip it rather than guess.
-	for (const [name, types] of expressions) {
-		if (types.size === 1) {
-			expressions.set(name, [...types][0]);
-		} else {
-			expressions.delete(name);
-		}
-	}
+	);
+	const types = unambiguousTypes(expressions);
 	const parameters = [
 		...(element.InputParameters ?? []),
 		...(element.OutputParameters ?? []),
 		...(element.Events ?? []).flatMap((event) => event.InputParameters ?? []),
 	];
 	for (const parameter of parameters) {
-		if (parameter.DataType.startsWith('2UmDm') && expressions.has(parameter.Name)) {
-			addKeyName(names, parameter.DataType, expressions.get(parameter.Name), `${element.Name}.${parameter.Name}`);
+		if (parameter.DataType.startsWith('2UmDm') && types.has(parameter.Name)) {
+			addKeyName(names, parameter.DataType, types.get(parameter.Name), `${element.Name}.${parameter.Name}`);
 		}
 	}
 };
@@ -301,17 +322,19 @@ const createResolver = (snapshot, keyNames) => {
 // Details that only the Model API code of an element carries
 // ---------------------------------------------------------------------------
 
-const literalPattern = '"((?:[^"\\\\]|\\\\.)*)"';
+const literalPattern = String.raw`"((?:[^"\\]|\\.)*)"`;
 
 const defaultValuesOf = (code, ownerVar) => {
 	const parameters = new Map();
 	for (const match of code.matchAll(
-		new RegExp(`var (\\w+) = ${ownerVar}\\.CreateInputParameter\\("(\\w+)"\\);`, 'g')
+		new RegExp(String.raw`var (\w+) = ${ownerVar}\.CreateInputParameter\("(\w+)"\);`, 'g')
 	)) {
 		parameters.set(match[1], match[2]);
 	}
 	const defaults = new Map();
-	for (const match of code.matchAll(new RegExp(`^\\s*(\\w+)\\.SetDefaultValue\\(${literalPattern}\\);`, 'gm'))) {
+	for (const match of code.matchAll(
+		new RegExp(String.raw`^[ \t]*(\w+)\.SetDefaultValue\(${literalPattern}\);`, 'gm')
+	)) {
 		if (parameters.has(match[1])) {
 			defaults.set(parameters.get(match[1]), unescapeCSharp(match[2]));
 		}
@@ -328,7 +351,7 @@ const parseBlockCode = (code) => {
 	for (const match of code.matchAll(
 		/var (\w+) = [\w.]+\.CreateWidget<OutSystems\.Model\.UI\.Mobile\.Widgets\.IPlaceholderWidget>\("(\w+)"\);/g
 	)) {
-		const described = new RegExp(`^\\s*${match[1]}\\.Description = ${literalPattern};`, 'm').exec(code);
+		const described = new RegExp(String.raw`^[ \t]*${match[1]}\.Description = ${literalPattern};`, 'm').exec(code);
 		placeholders.push({
 			name: match[2],
 			description: described ? cleanText(unescapeCSharp(described[1])) : undefined,
@@ -338,7 +361,9 @@ const parseBlockCode = (code) => {
 };
 
 const jsBodiesOf = (code) =>
-	[...code.matchAll(new RegExp(`\\.JavaScript = ${literalPattern};`, 'g'))].map((match) => unescapeCSharp(match[1]));
+	[...code.matchAll(new RegExp(String.raw`\.JavaScript = ${literalPattern};`, 'g'))].map((match) =>
+		unescapeCSharp(match[1])
+	);
 
 const calledActionsOf = (code) =>
 	[...code.matchAll(/var \w+ = eSpace\.ClientActions\.Named\("(\w+)"\);/g)].map((match) => match[1]);
@@ -374,7 +399,7 @@ const MAX_NOTES = 6;
 const NOTE_BOILERPLATE =
 	/This action runs when the Screen is ready|This action will run before navigating|Get the data to be displayed|This action is necessary to convert|Return the fetched data|markers are not visible if there is no API Key|In the map below, you can check this example implemented/;
 
-const mapMatches = (code, pattern, toEntry) => new Map([...code.matchAll(pattern)].map(toEntry));
+const mapMatches = (code, pattern, toEntry) => new Map([...code.matchAll(pattern)].map((match) => toEntry(match)));
 
 // Reads the screen code of the sample module and keeps only what concerns the
 // library: which of its blocks the screen instantiates (inside which
@@ -382,7 +407,7 @@ const mapMatches = (code, pattern, toEntry) => new Map([...code.matchAll(pattern
 // explanatory comments the authors left in the logic.
 const parseSampleCode = (code) => {
 	const libraryModules = new Set(
-		[...code.matchAll(new RegExp(`var (\\w+) = eSpace\\.References\\.Named\\("${MODULE_NAME}"\\);`, 'g'))].map(
+		[...code.matchAll(new RegExp(String.raw`var (\w+) = eSpace\.References\.Named\("${MODULE_NAME}"\);`, 'g'))].map(
 			(match) => match[1]
 		)
 	);
@@ -392,11 +417,26 @@ const parseSampleCode = (code) => {
 		/var (\w+) = (\w+)\.Nodes\.OfType<[^>]+>\(\)\.Named\("(\w+)"\);/g,
 		(match) => [match[1], { name: match[3], fromLibrary: libraryModules.has(flows.get(match[2])) }]
 	);
-	const instances = mapMatches(
-		code,
-		/var (\w+) = ([\w.]+)\.CreateWidget<[^>]*IMobileBlockInstanceWidget>\((?:"(\w+)")?\);\n(?:.*\n)*?\s*\1\.SourceBlock = (\w+);/g,
-		(match) => [match[1], { parent: match[2], label: match[3], source: blockSources.get(match[4]) }]
-	);
+	// Each block instance is joined to the first SourceBlock assigned to its
+	// variable, so no pattern has to span the lines in between.
+	const sourceBlockOf = new Map();
+	for (const match of code.matchAll(/^[ \t]*(\w+)\.SourceBlock = (\w+);$/gm)) {
+		if (!sourceBlockOf.has(match[1])) {
+			sourceBlockOf.set(match[1], match[2]);
+		}
+	}
+	const instances = new Map();
+	for (const match of code.matchAll(
+		/var (\w+) = ([\w.]+)\.CreateWidget<[^>]*IMobileBlockInstanceWidget>\((?:"(\w+)")?\);$/gm
+	)) {
+		if (sourceBlockOf.has(match[1])) {
+			instances.set(match[1], {
+				parent: match[2],
+				label: match[3],
+				source: blockSources.get(sourceBlockOf.get(match[1])),
+			});
+		}
+	}
 	const placeholders = mapMatches(
 		code,
 		/var (\w+) = (\w+)\.PlaceholdersContent\.FirstOrDefault\(p => p\.Placeholder\?\.Name == "(\w+)"\);/g,
@@ -407,7 +447,7 @@ const parseSampleCode = (code) => {
 		match[3],
 	]);
 	const libraryActions = (kind) =>
-		mapMatches(code, new RegExp(`var (\\w+) = (\\w+)\\.${kind}\\.Named\\("(\\w+)"\\);`, 'g'), (match) => [
+		mapMatches(code, new RegExp(String.raw`var (\w+) = (\w+)\.${kind}\.Named\("(\w+)"\);`, 'g'), (match) => [
 			match[1],
 			{ name: match[3], fromLibrary: libraryModules.has(match[2]) },
 		]);
@@ -418,7 +458,7 @@ const parseSampleCode = (code) => {
 		Object.fromEntries(
 			[
 				...code.matchAll(
-					new RegExp(`^\\s*${owner}\\.SetArgumentValue\\((\\w+), (null|${literalPattern})\\);`, 'gm')
+					new RegExp(String.raw`^[ \t]*${owner}\.SetArgumentValue\((\w+), (null|${literalPattern})\);`, 'gm')
 				),
 			]
 				.filter((match) => match[2] !== 'null' && parameters.has(match[1]))
@@ -442,7 +482,7 @@ const parseSampleCode = (code) => {
 	const calls = (actions) => {
 		const seen = new Set();
 		const found = [];
-		for (const match of code.matchAll(/^\s*(\w+)\.Action = (\w+);$/gm)) {
+		for (const match of code.matchAll(/^[ \t]*(\w+)\.Action = (\w+);$/gm)) {
 			const action = actions.get(match[2]);
 			if (!action?.fromLibrary) {
 				continue;
@@ -456,7 +496,7 @@ const parseSampleCode = (code) => {
 		}
 		return found;
 	};
-	const notes = [...code.matchAll(new RegExp(`\\w+\\.Text = ${literalPattern};`, 'g'))]
+	const notes = [...code.matchAll(new RegExp(String.raw`\w+\.Text = ${literalPattern};`, 'g'))]
 		.map((match) => cleanText(unescapeCSharp(match[1])))
 		.filter(
 			(text) =>
