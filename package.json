@@ -30,7 +30,7 @@
     "url": "git+https://github.com/OutSystems/outsystems-maps"
   },
   "engines": {
-    "node": ">=12"
+    "node": ">=18"
   },
   "homepage": "https://outsystemsui.outsystems.com/OutSystemsMapsSample/",
   "devDependencies": {

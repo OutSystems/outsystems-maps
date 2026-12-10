@@ -16,22 +16,29 @@
  *
  * <dir> holds query.json (runQuery result), structures.txt (getStructures),
  * blocks/<Name>.txt and actions/<Name>.txt (Model API code of each element),
- * and optionally sample/<Screen>.txt (Model API code of sample screens).
+ * and optionally sample/<Node>.txt (Model API code of sample screens and blocks).
  *
- * Only PUBLIC elements are documented. Output is deterministic: sorted keys,
- * code-unit ordering, LF line endings, no dates, keys or ids of the module.
+ * Only PUBLIC elements are documented. The output is deterministic for a given
+ * export: elements, parameters, enum values and examples (by flow, then name)
+ * are sorted in code-unit order, LF line endings, no dates, keys or ids of the
+ * module.
  */
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
+
+// ---------------------------------------------------------------------------
+// Product settings: the only part that differs between the library repos
+// ---------------------------------------------------------------------------
+
+const PRODUCT_TITLE = 'OutSystems Maps';
+const MODULE_NAME = 'OutSystemsMaps';
 const OUT_FILE = path.join(ROOT, 'schemas', 'outsystems-maps.lowcode.json');
 const API_FILE = path.join(ROOT, 'schemas', 'outsystems-maps.api.json');
-
-const MODULE_NAME = 'OutSystemsMaps';
-const IDENTIFIER_SUFFIX = '.#IdentifierType';
+// Key under which api.json lists the functions of a namespace.
+const API_MEMBERS = 'functions';
 const JS_API_PATTERN = /OutSystems\.Maps(?:\.\w+)+/g;
-const MAX_ACTION_DEPTH = 4;
 
 // Order in which an agent should reach for the elements.
 const ESCALATION = [
@@ -82,7 +89,21 @@ const BLOCK_KIND_BY_FLOW = {
 	SearchPlaces: 'main-block',
 };
 
-const OPTIONAL_CONFIGS_TYPE = /^(?:DEPRECATED_)?Optional\w*Configs$/;
+// Comments that Service Studio or the sample template put in every screen.
+const NOTE_BOILERPLATE =
+	/This action runs when the Screen is ready|This action will run before navigating|Get the data to be displayed|This action is necessary to convert|Return the fetched data|markers are not visible if there is no API Key|In the map below, you can check this example implemented/;
+
+// ---------------------------------------------------------------------------
+// Shared: everything below this line is identical in outsystems-charts,
+// outsystems-datagrid and outsystems-maps. Change it in one repo and copy it
+// to the other two (CONTRIBUTING.md, "Low-code surface").
+// ---------------------------------------------------------------------------
+
+const IDENTIFIER_SUFFIX = '.#IdentifierType';
+const MAX_ACTION_DEPTH = 4;
+// OptionalConfigs, XAxisOptionalConfigs, OptionalMapConfigs, DEPRECATED_...
+const OPTIONAL_CONFIGS_TYPE = /Optional\w*Configs$/;
+const INTERNAL_HOSTS = ['atlassian.net', 'slack.com', 'figma.com', 'dev.azure.com'];
 
 const compareStrings = (a, b) => {
 	if (a < b) {
@@ -186,6 +207,11 @@ const renderExpression = (expression, structureVars) => {
 		const inner = renderExpression(list[1], structureVars);
 		return inner === undefined ? undefined : `List<${inner}>`;
 	}
+	const identifier = /^(\w+)\.IdentifierType$/.exec(expression);
+	if (identifier) {
+		const entity = structureVars.get(identifier[1]);
+		return entity === undefined ? undefined : `${entity}.Id`;
+	}
 	return structureVars.get(expression);
 };
 
@@ -263,7 +289,8 @@ const learnKeyNames = (names, element, code) => {
 	readTypeDeclarations(
 		code,
 		{
-			structure: /^var (\w+) = eSpace\.(?:Structures\.Named|CreateStructure)\("(\w+)"\);$/,
+			structure:
+				/^var (\w+) = eSpace\.(?:Structures\.Named|CreateStructure|Entities\.OfType<[\w.]+>\(\)\.Named)\("(\w+)"\);$/,
 			item: /^var (\w+) = \w+\.Create(?:Input|Output)Parameter\("(\w+)"\);$/,
 			nameOf: (match) => match[2],
 		},
@@ -395,9 +422,6 @@ const collectJsApi = (name, readCode, depth, seen) => {
 
 const MIN_NOTE_LENGTH = 40;
 const MAX_NOTES = 6;
-// Comments that Service Studio or the sample template put in every screen.
-const NOTE_BOILERPLATE =
-	/This action runs when the Screen is ready|This action will run before navigating|Get the data to be displayed|This action is necessary to convert|Return the fetched data|markers are not visible if there is no API Key|In the map below, you can check this example implemented/;
 
 const mapMatches = (code, pattern, toEntry) => new Map([...code.matchAll(pattern)].map((match) => toEntry(match)));
 
@@ -579,9 +603,10 @@ const buildExamples = (dir, snapshotFlows, publicNames, isDocumented) => {
 	if (dropped > 0) {
 		console.log(`Examples: ${dropped} uses of non-public elements left out`);
 	}
-	return examples.filter(
-		(example) => example.blocks.length + example.clientActions.length + example.serverActions.length > 0
-	);
+	// Sorted, because Service Studio does not list the sample's flows in a stable order.
+	return examples
+		.filter((example) => example.blocks.length + example.clientActions.length + example.serverActions.length > 0)
+		.sort((a, b) => compareStrings(a.flow, b.flow) || compareStrings(a.name, b.name));
 };
 
 // ---------------------------------------------------------------------------
@@ -669,30 +694,41 @@ const toEnum = (entity) => ({
 	values: entity.Records.map((record) => record.Identifier).sort(compareStrings),
 });
 
+// Every public block and client action needs its Model API code: without it the
+// file would silently lose defaults, placeholders and jsApi. Private actions
+// may be missing (an action of another module cannot be exported).
+const assertCompleteExport = (dir, publicNodes, publicActions) => {
+	const missing = [
+		...publicNodes.map((node) => `blocks/${node.Name}.txt`),
+		...publicActions.map((action) => `actions/${action.Name}.txt`),
+	].filter((relative) => !fs.existsSync(path.join(dir, relative)));
+	if (missing.length > 0) {
+		throw new Error(`The export is incomplete, export it again. Missing:\n  ${missing.join('\n  ')}`);
+	}
+};
+
 const build = (dir) => {
 	const snapshot = JSON.parse(readSource(dir, 'query.json')).data.Root;
+	const publicNodes = snapshot.MobileFlows.flatMap((flow) => flow.Nodes).filter((item) => item.Public === true);
+	const publicActions = snapshot.ClientActions.filter((item) => item.Public === true);
+	assertCompleteExport(dir, publicNodes, publicActions);
+	console.log(
+		`Source: ${snapshot.Name}, ${/Version \d+\.\d+\.\d+/.exec(snapshot.Description ?? '') ?? 'no version'}`
+	);
 	const actionCode = (name) =>
 		readOptional(dir, `actions/${name}.txt`) ?? readOptional(dir, `private-actions/${name}.txt`);
 	const keyNames = buildKeyNames(snapshot, readSource(dir, 'structures.txt'));
-	for (const node of snapshot.MobileFlows.flatMap((flow) => flow.Nodes).filter((item) => item.Public === true)) {
-		learnKeyNames(keyNames, node, readOptional(dir, `blocks/${node.Name}.txt`) ?? '');
+	for (const node of publicNodes) {
+		learnKeyNames(keyNames, node, readSource(dir, `blocks/${node.Name}.txt`));
 	}
-	for (const action of snapshot.ClientActions.filter((item) => item.Public === true)) {
-		learnKeyNames(keyNames, action, actionCode(action.Name) ?? '');
+	for (const action of publicActions) {
+		learnKeyNames(keyNames, action, actionCode(action.Name));
 	}
 	const { resolve, notes } = createResolver(snapshot, keyNames);
 	const blocks = [];
 	for (const flow of snapshot.MobileFlows) {
 		for (const node of flow.Nodes.filter((item) => item.Public === true)) {
-			const code = readOptional(dir, `blocks/${node.Name}.txt`);
-			blocks.push(
-				toBlock(
-					flow.Name,
-					node,
-					resolve,
-					code === undefined ? { defaults: new Map(), placeholders: [] } : parseBlockCode(code)
-				)
-			);
+			blocks.push(toBlock(flow.Name, node, resolve, parseBlockCode(readSource(dir, `blocks/${node.Name}.txt`))));
 		}
 	}
 	const actions = snapshot.ClientActions.filter((action) => action.Public === true).map((action) =>
@@ -725,10 +761,9 @@ const build = (dir) => {
 		throw new Error(`The sample screens use no public element of ${MODULE_NAME}: check the module name`);
 	}
 	return dropUndefined({
-		$comment:
-			'Low-code surface of OutSystems Maps, public elements only. Generated by scripts/generate-lowcode.js from the OutSystemsMaps module; do not edit by hand. Use these blocks, parameters, placeholders and client actions first; use the JavaScript API (jsApi, and api.json) only to extend behaviour they do not offer.',
+		$comment: `Low-code surface of ${PRODUCT_TITLE}, public elements only. Generated by scripts/generate-lowcode.js from the ${MODULE_NAME} module; do not edit by hand. Use these blocks, parameters, placeholders and client actions first; use the JavaScript API (jsApi, and api.json) only to extend behaviour they do not offer.`,
 		module: {
-			name: snapshot.Name,
+			name: MODULE_NAME,
 			platform: 'OutSystems 11 (Reactive)',
 			moduleVersion: version ? version[1] : undefined,
 		},
@@ -774,9 +809,9 @@ const jsApiProblems = (doc) => {
 	for (const action of doc.clientActions) {
 		for (const call of action.jsApi ?? []) {
 			const split = call.lastIndexOf('.');
-			const methods = api[call.slice(0, split)]?.functions ?? {};
-			if (!(call.slice(split + 1) in methods)) {
-				problems.push(`${action.name}: ${call} is not in outsystems-maps.api.json`);
+			const functions = api[call.slice(0, split)]?.[API_MEMBERS] ?? {};
+			if (!(call.slice(split + 1) in functions)) {
+				problems.push(`${action.name}: ${call} is not in ${path.basename(API_FILE)}`);
 			}
 		}
 	}
@@ -815,8 +850,25 @@ const exampleProblems = (doc) => {
 	return problems;
 };
 
+// Module descriptions and sample notes are free text: they must not leak an
+// internal tool host into a public repository.
+const internalHostProblems = (text) =>
+	INTERNAL_HOSTS.filter((host) => text.includes(host)).map(
+		(host) => `internal host "${host}" found; fix the text in the module or add a description override`
+	);
+
+const serialize = (doc) => {
+	const text = `${JSON.stringify(doc, null, '\t')}\n`;
+	const problems = internalHostProblems(text);
+	if (problems.length > 0) {
+		throw new Error(problems.join('\n'));
+	}
+	return text;
+};
+
 const validate = (file) => {
-	const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+	const text = fs.readFileSync(file, 'utf8');
+	const doc = JSON.parse(text);
 	const known = new Set([...BUILTIN_TYPES, ...doc.structures.map((s) => s.name), ...doc.enums.map((e) => e.name)]);
 	const problems = [];
 	const check = (owner, parameter) => {
@@ -838,7 +890,7 @@ const validate = (file) => {
 	for (const structure of doc.structures) {
 		structure.attributes.forEach((attribute) => check(structure.name, attribute));
 	}
-	return [...problems, ...jsApiProblems(doc), ...exampleProblems(doc)];
+	return [...problems, ...jsApiProblems(doc), ...exampleProblems(doc), ...internalHostProblems(text)];
 };
 
 const main = () => {
@@ -856,7 +908,7 @@ const main = () => {
 		process.exit(2);
 	}
 	const output = build(path.resolve(sourceDir));
-	fs.writeFileSync(OUT_FILE, `${JSON.stringify(output, null, '\t')}\n`);
+	fs.writeFileSync(OUT_FILE, serialize(output));
 	console.log(
 		`Wrote ${path.relative(ROOT, OUT_FILE)}: ${output.blocks.length} blocks, ${output.clientActions.length} client actions, ${output.structures.length} structures, ${output.enums.length} enums`
 	);
