@@ -78,7 +78,7 @@ Constraints:
 
 For the low-code surface:
 
--   **Option 6: Parse the OML files in the repository.**
+-   **Option 6: Parse the module's OML files.**
 
     -   Pros:
         -   CI could regenerate the file.
@@ -119,8 +119,11 @@ For the low-code surface, chosen option: **"Export from Service Studio, generate
 
 -   `scripts/export-lowcode-source.js` reads the OutSystemsMaps module and the OutSystemsMapsSample module through the Service Studio MCP server (read tools only; Service Studio asks the user to approve access) into a folder that is not committed. `scripts/generate-lowcode.js` turns it into `schemas/outsystems-maps.lowcode.json`: every public block (parameters with types, defaults and mandatory flags, placeholders, events), client action (with the `OutSystems.Maps` function it calls), server action, structure and static entity, plus usage examples from the sample module.
 -   Only public elements are documented. Elements that are not public are left out even when the sample uses them.
--   Type names come from the module's own Model API code: structure attributes from the structures export, and parameter types from the code of each block and action. A type key that resolves to two different names fails the run.
--   Wrong descriptions in the module are corrected in the generated file through an override list in the generator, removed once the module is fixed.
+-   Type names come from the module's own Model API code: structure attributes from the structures export, and parameter types from the code of each block and action. A type key that resolves to two different names fails the run. A key the Model API cannot name is mapped by hand in the generator (`TYPE_OVERRIDES`), with its evidence repeated in the file's `typeNotes`: today only `Object`, which the Model API prints as NOT_IMPLEMENTED.
+-   Wrong event descriptions in the module are corrected in the generated file through an override list in the generator, removed once the module is fixed.
+-   A partial export is never used: the exporter writes only to a new or empty folder and fails when it could not read an element (other than an action of another module), and the generator refuses an export that lacks the code of a public block or action.
+-   As for the other generators, generation fails if an internal tool host appears in the output; `lowcode:validate` checks it too, because module descriptions and sample texts are free text.
+-   The two scripts are shared with the OutSystems Charts and Data Grid repositories: only a "Product settings" block at the top of each differs.
 -   `npm run lowcode:validate` checks the file offline: every type resolves to a built-in type or a public structure or static entity, every `jsApi` function exists in `outsystems-maps.api.json`, and every example uses documented elements and parameters. `npm run build:lowcode` runs the build plus this check; the default `npm run build` does not run it, so CI is unchanged.
 -   The skill and `llms.txt` are low-code first: block parameters, optional configs, additional blocks and client actions before the JavaScript API, which is presented as the way to extend what they do not offer.
 -   OML files and the exported folder are not committed.
@@ -143,6 +146,9 @@ Negative consequences:
 -   `llms.txt` links point at `dev`, so they resolve only once the files are on that branch.
 -   The low-code file is only as current as the last export. After changing a public block, parameter, placeholder or action in the module, export and regenerate it; nothing fails when this is forgotten, except `lowcode:validate` when the change breaks a reference.
 -   Exporting is slow (the MCP server answers in about 30 s per element; the module and the sample take tens of minutes) and needs Service Studio and an approval.
+-   The file records the module version it was read from (`module.moduleVersion`), which can lag the library version in `package.json` (the module is bumped at release).
+-   CI runs neither the export nor `lowcode:validate`, so renaming or removing a public `OutSystems.Maps` function can break the file's `jsApi` entries without failing CI. Run `npm run build:lowcode` when changing one.
+-   A change to the shared scripts has to be copied to the Charts and Data Grid repositories.
 -   The low-code file is about 130 KB. It is meant to be looked up, not loaded whole.
 
 ## Links
@@ -153,4 +159,4 @@ Negative consequences:
 
 ## Date
 
-2026-12-09
+2026-12-09 (low-code surface added 2026-12-10)
