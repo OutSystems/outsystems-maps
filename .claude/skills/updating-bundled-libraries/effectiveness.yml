@@ -1,0 +1,72 @@
+# Effectiveness eval for the `updating-bundled-libraries` skill.
+#
+# Run (needs ANTHROPIC_API_KEY and the koda scripts' requirements installed):
+#   /koda:run-eval .claude/skills/updating-bundled-libraries/SKILL.md
+#
+# Baseline Claude does not know which files this repo copies or bundles, so the
+# points target repo-specific file sets. After a run, move any point with
+# without_skill_avg >= 0.8 to prerequisites or drop it.
+
+test_type: "effectiveness"
+name: "updating-bundled-libraries effectiveness"
+description: "Checks that library bumps touch the right files for this repo"
+
+scenario_1:
+  name: "bump_markerclusterer"
+
+  prompt: |
+    Dependabot opened a PR bumping @googlemaps/markerclusterer in package.json
+    of the OutSystems Maps repo. What else must the PR contain before it is
+    safe to merge?
+
+  validation:
+    prerequisites:
+      - point: "Notices the bundled copy"
+        description: "Says the runtime uses a copied minified file under src/Files/Google, so a package.json change alone is not enough"
+
+    skill_scoring:
+      - point: "Replaces the minified file"
+        description: "Names src/Files/Google/Google.MarkerClusterer.min.js as the file to replace with the new upstream dist build"
+      - point: "Updates the README metadata"
+        description: "Says to update the Version, Date and Source lines in src/Files/Google/README.MD"
+      - point: "Runs the build"
+        description: "Says to run npm run build before opening or merging the PR"
+
+scenario_2:
+  name: "bump_loaders_gl"
+
+  prompt: |
+    Update loaders.gl to a new version in the OutSystems Maps repo. List the
+    files and commands involved.
+
+  validation:
+    prerequisites:
+      - point: "Rebuilds the bundle"
+        description: "Rebuilds the bundle in external_libs/loaders.gl (npm install, npm run build) and commits the dist output"
+
+    skill_scoring:
+      - point: "Updates both places"
+        description: "Updates the external_libs/loaders.gl package.json and lock file as well as the type-only versions in the root package.json, keeping them the same version"
+      - point: "Updates the sub-project README"
+        description: "Mentions the version table in external_libs/loaders.gl/README.md"
+      - point: "Notes the pinned Node version"
+        description: "Mentions that the subfolder pins Node and npm via Volta"
+
+scenario_3:
+  name: "bump_terra_draw"
+
+  prompt: |
+    A PR bumps terra-draw and terra-draw-google-maps-adapter in the OutSystems
+    Maps repo. Which files does a bump like this change, and is a rebuild of
+    external_libs needed?
+
+  validation:
+    prerequisites:
+      - point: "No external_libs rebuild"
+        description: "Does not ask for an external_libs rebuild or a copied runtime file for terra-draw"
+
+    skill_scoring:
+      - point: "Root package.json only"
+        description: "Says the change is in the root package.json"
+      - point: "Verifies with the build"
+        description: "Says to run npm run build and test drawing on the Google provider"

@@ -15,12 +15,23 @@ OutSystems Maps is a TypeScript library providing a unified API for Google Maps 
 ```bash
 npm install              # Install dependencies
 npm run dev              # Start dev server at http://localhost:3000 with hot reload
-npm run build            # Production build: clean + transpile + lintfix + lint
+npm run build            # build:local, then llms:check and schemas:check (what CI runs)
+npm run build:local      # Production build: clean + transpile + lintfix + lint
+npm run build:lowcode    # build, then lowcode:validate (the build plus the low-code check)
+npm run llms:generate    # Regenerate llms-full.txt from the repo docs
+npm run schemas:generate # Regenerate schemas/outsystems-maps.api.json and .config.schema.json from src/
+npm run lowcode:export   # Read the low-code source from the OutSystemsMaps module open in Service Studio: -- --out .lowcode-source --sample OutSystemsMapsSample
+npm run lowcode:generate # Regenerate schemas/outsystems-maps.lowcode.json from an export: -- --source .lowcode-source
+npm run lowcode:validate # Offline check of the low-code file against outsystems-maps.api.json (run by build:lowcode, not by build)
 npm run lint             # Check ESLint errors/warnings
 npm run lintfix          # Auto-fix ESLint issues
 npm run prettier         # Format all JS/TS/CSS files
 npm run docs             # Generate TypeDoc documentation
 ```
+
+**Generated agent context:** `llms-full.txt` and `schemas/*.json` are generated (`scripts/generate-llms-full.js`, `scripts/generate-schemas.js`) and committed. `npm run build` fails with the command to run when they are stale (`llms:check`, `schemas:check`); never edit them by hand. `llms.txt` and the consumer skill (`.claude/skills/using-outsystems-maps/`) are hand-written. Regenerate after changing a public `OutSystems.Maps` function, an enum, a config class, `ErrorCodes.ts`, `llms.txt`, `CLAUDE.md`, `ARCHITECTURE.md`, `.github/CONTRIBUTING.md` or the consumer skill in `.claude/skills/using-outsystems-maps/`.
+
+**Low-code surface:** `schemas/outsystems-maps.lowcode.json` (public blocks, parameters, placeholders, client and server actions, structures, static entities and sample usage) is generated from the OutSystemsMaps module in Service Studio, not from `src/`. When a public block, parameter, placeholder or action changes in the module, re-export and regenerate it (`lowcode:export`, `lowcode:generate`). Only public elements are documented. The exported source (`.lowcode-source/`) and OML files are not committed. Agent guidance is low-code first: blocks, parameters, placeholders and actions before `OutSystems.Maps.*`, which is the way to extend behaviour they do not offer. Keep `llms.txt` and the consumer skill in that order.
 
 **Build System:** Gulp-based. Check `gulpfile.js` and `gulp/Tasks/` for task definitions. TypeScript compiles to single file via `tsconfig.json` `outFile: "./dist/OutSystemsMaps.js"`.
 
@@ -35,15 +46,17 @@ src/
 │   ├── Event/                 # Event management (MapEventsManager, MarkerEventsManager, etc.)
 │   ├── Feature/               # Feature abstractions (Directions)
 │   ├── Marker/                # Marker abstractions
-│   ├── Shape/                 # Shape abstractions (Polygon, Polyline, Circle)
+│   ├── Shape/                 # Shape abstractions (Polygon, Polyline, Circle, Rectangle)
 │   ├── OSMap/                 # Map abstractions
 │   ├── DrawingTools/          # Drawing tools abstractions
 │   ├── FileLayer/             # File layer abstractions (KML, GeoJSON)
 │   ├── HeatmapLayer/          # Heatmap abstractions
 │   └── SearchPlaces/          # Places search abstractions
-├── Providers/Maps/            # Provider implementations
-│   ├── Google/                # Google Maps adapter
-│   └── Leaflet/               # Leaflet/OSM adapter
+├── Providers/                 # Provider implementations
+│   ├── Maps/Google/           # Google Maps adapter
+│   ├── Maps/Leaflet/          # Leaflet/OSM adapter
+│   ├── DrawingTools/TerraDraw/ # Terra Draw drawing tools (default for Google)
+│   └── Layers/deck.gl/        # deck.gl heatmap and file layers (Google)
 ├── OutSystems/Maps/           # Public API
 │   ├── MapAPI/                # Map management (MapManager, MarkerManager, ShapeManager, Directions, etc.)
 │   └── PlacesAPI/             # Places search
@@ -61,15 +74,15 @@ src/
 ### Map Provider Architecture
 
 The library supports two map providers selected at runtime:
-- **Google Maps:** Requires API key, provides full Google Maps JavaScript API capabilities (geocoding, places search, marker clustering via `@googlemaps/markerclusterer` v2.5.3, advanced markers, directions via Google Routes API)
-- **Leaflet:** Open-source library for mobile-friendly interactive maps (~42 KB, no dependencies), uses OpenStreetMap tiles (no API key required), extensible with Leaflet plugins
+- **Google Maps:** Requires API key, provides full Google Maps JavaScript API capabilities (geocoding, places search, marker clustering via `@googlemaps/markerclusterer` (version in `package.json`), advanced markers, directions via Google Routes API)
+- **Leaflet:** Open-source library for mobile-friendly interactive maps (bundled in `src/Files/Leaflet/`, version in its `README.MD`; no dependencies), uses OpenStreetMap tiles (no API key required), extensible with Leaflet plugins
 
 Provider selection happens in `OSFramework/Maps/OSMap/Factory.ts` via `MapFactory.MakeMap()`. All provider-specific code is isolated in `Providers/` directories.
 
-**Directions/Routing:** Both providers support calculating routes between points. Google uses Routes API (`routes.googleapis.com/directions/v2:computeRoutes`). Leaflet uses [Leaflet Routing Machine](https://github.com/perliedman/leaflet-routing-machine) v3.2.12 with pluggable backends (OSRM default, plus GraphHopper/TomTom extensions in `Files/Leaflet/Directions/`). See [ARCHITECTURE.md External Integrations table](./ARCHITECTURE.md#external-integrations) for integration details.
+**Directions/Routing:** Both providers support calculating routes between points. Google uses Routes API (`routes.googleapis.com/directions/v2:computeRoutes`). Leaflet uses [Leaflet Routing Machine](https://github.com/perliedman/leaflet-routing-machine) (bundled, version in `src/Files/Leaflet/README.MD`) with pluggable backends (OSRM default, plus GraphHopper/TomTom extensions in `Files/Leaflet/Directions/`). See [ARCHITECTURE.md External Integrations table](./ARCHITECTURE.md#external-integrations) for integration details.
 
 **Drawing Tools:** Both providers support interactive drawing and editing of geometries:
-- **Google:** Uses native Drawing Manager API
+- **Google:** Uses Terra Draw (`src/Providers/DrawingTools/TerraDraw/`) by default; the legacy Drawing Manager implementation (`src/Providers/Maps/Google/DrawingTools/`) is used only when `useTerraDraw` is false and Google Maps is below v3.65
 - **Leaflet:** Combines three libraries:
   - [Leaflet.Draw](https://github.com/Leaflet/Leaflet.draw) v1.0.4 - Provides drawing toolbar UI (`L.Control.Draw`) with handlers for polylines, polygons, rectangles, circles, markers
   - [Leaflet.Editable](https://github.com/Leaflet/Leaflet.Editable) v1.3.0 - Enables programmatic geometry editing on individual layers
@@ -131,6 +144,7 @@ Architectural decisions documented in `docs-internal/adr/`. Use `docs-internal/a
 - `ADR-0005-Self-Contained-Bundling-of-NPM-Only-Runtime-Libraries.md` - Bundles npm-only runtime libraries through the `external_libs` folder
 - `ADR-0006-Replace-Google-KmlLayer-with-deck-gl-FileLayer.md` - Replaces the Google KmlLayer with a deck.gl-based FileLayer
 - `ADR-0007-Fix-Leaflet-Directions-Route-Request-Lifecycle.md` - Leaflet Directions: cancels in-flight route requests before removing the control, one request per SetDirections, routing errors raise OnError once and never leave GetTotalDistance/Duration waiting
+- `ADR-0008-Generate-Agent-Context-From-Source.md` - Generates the schemas and `llms-full.txt` from the source and fails the build when they are stale
 
 ## PR Requirements
 
@@ -151,7 +165,7 @@ See [CONTRIBUTING.md Pull Request Requirements section](./.github/CONTRIBUTING.m
 **Adding a new map provider:**
 1. Create provider directory: `src/Providers/Maps/<NewProvider>/`
 2. Implement interfaces from `src/OSFramework/Maps/`
-3. Add factory logic in `src/OSFramework/Maps/OSMap/Factory.ts`
+3. Add factory logic in `src/OSFramework/Maps/OSMap/Factory.ts` (and in the Marker, Shape and DrawingTools `Factory.ts` files)
 4. Create configuration transformer in provider's `Configuration/` directory
 5. Follow [ARCHITECTURE.md T1](./ARCHITECTURE.md#t1-provider-abstraction-must-isolate-external-dependencies) - no framework changes should be needed
 
@@ -165,7 +179,7 @@ See [CONTRIBUTING.md Pull Request Requirements section](./.github/CONTRIBUTING.m
 **Modifying provider-specific behavior:**
 - Google Maps: `src/Providers/Maps/Google/`
 - Leaflet: `src/Providers/Maps/Leaflet/`
-- Never import provider types into `OSFramework/` or `OutSystems/` namespaces (see [ARCHITECTURE.md T2](./ARCHITECTURE.md#t2-public-api-must-return-framework-interfaces-not-provider-types))
+- Do not use provider types (`google.maps.*`, `L.*`) in `OSFramework/` or `OutSystems/`, and keep public signatures on framework interfaces (see [ARCHITECTURE.md T2](./ARCHITECTURE.md#t2-public-api-must-return-framework-interfaces-not-provider-types)). Referencing a `Provider.*` namespace from those layers is allowed only in two cases: (1) the `Factory.ts` files in `OSFramework/Maps/{OSMap,Marker,Shape,DrawingTools,FileLayer}/` and `ProviderVersion.ts`, which choose the provider implementation from the provider type; (2) `OutSystems` managers for features that are Google-only or that pick a provider-specific implementation: `MarkerManager.CreateMarker`, `SearchPlacesManager.CreateSearchPlaces`, `HeatmapLayerManager` (deck.gl or Google) and `DrawingToolsManager.SetUseTerraDraw` (reads the Google Maps version). Any other `Provider.*` reference outside `Providers/` should be treated as a violation.
 
 ## Links
 
