@@ -17,8 +17,12 @@ npm install              # Install dependencies
 npm run dev              # Start dev server at http://localhost:3000 with hot reload
 npm run build            # build:local, then llms:check and schemas:check (what CI runs)
 npm run build:local      # Production build: clean + transpile + lintfix + lint
+npm run build:lowcode    # build, then lowcode:validate (the build plus the low-code check)
 npm run llms:generate    # Regenerate llms-full.txt from the repo docs
-npm run schemas:generate # Regenerate schemas/*.json (API metadata, config JSON Schema) from src/
+npm run schemas:generate # Regenerate schemas/outsystems-maps.api.json and .config.schema.json from src/
+npm run lowcode:export   # Read the low-code source from the OutSystemsMaps module open in Service Studio: -- --out .lowcode-source --sample OutSystemsMapsSample
+npm run lowcode:generate # Regenerate schemas/outsystems-maps.lowcode.json from an export: -- --source .lowcode-source
+npm run lowcode:validate # Offline check of the low-code file against outsystems-maps.api.json (run by build:lowcode, not by build)
 npm run lint             # Check ESLint errors/warnings
 npm run lintfix          # Auto-fix ESLint issues
 npm run prettier         # Format all JS/TS/CSS files
@@ -26,6 +30,8 @@ npm run docs             # Generate TypeDoc documentation
 ```
 
 **Generated agent context:** `llms-full.txt` and `schemas/*.json` are generated (`scripts/generate-llms-full.js`, `scripts/generate-schemas.js`) and committed. `npm run build` fails with the command to run when they are stale (`llms:check`, `schemas:check`); never edit them by hand. `llms.txt` and the consumer skill (`.claude/skills/using-outsystems-maps/`) are hand-written. Regenerate after changing a public `OutSystems.Maps` function, an enum, a config class, `ErrorCodes.ts`, `llms.txt`, `CLAUDE.md`, `ARCHITECTURE.md`, `.github/CONTRIBUTING.md` or the consumer skill in `.claude/skills/using-outsystems-maps/`.
+
+**Low-code surface:** `schemas/outsystems-maps.lowcode.json` (public blocks, parameters, placeholders, client and server actions, structures, static entities and sample usage) is generated from the OutSystemsMaps module in Service Studio, not from `src/`. When a public block, parameter, placeholder or action changes in the module, re-export and regenerate it (`lowcode:export`, `lowcode:generate`). Only public elements are documented. The exported source (`.lowcode-source/`) and OML files are not committed. Agent guidance is low-code first: blocks, parameters, placeholders and actions before `OutSystems.Maps.*`, which is the way to extend behaviour they do not offer. Keep `llms.txt` and the consumer skill in that order.
 
 **Build System:** Gulp-based. Check `gulpfile.js` and `gulp/Tasks/` for task definitions. TypeScript compiles to single file via `tsconfig.json` `outFile: "./dist/OutSystemsMaps.js"`.
 

@@ -17,6 +17,8 @@ AI coding assistants working on or with this library have little to go on beyond
 
 Hand-written descriptions of this go stale, and nothing today checks them against the code.
 
+The JavaScript API is only half of the surface. An OutSystems app uses Maps mainly through the low-code elements of the OutSystemsMaps module: the Map, LeafletMap, StaticMap and SearchPlaces blocks, the marker, shape, drawing tool, layer and event blocks placed in their placeholders, their parameters and `Optional...Configs` structures, and the public client and server actions. Agents that only see the JavaScript API write JavaScript nodes for things a block parameter or client action already does. These elements live only in the module, not in `src/`: only Service Studio can read them (its MCP server exposes read tools), CI cannot.
+
 Constraints:
 
 -   CI (`template-ts-build-project`, pre-release and release workflows, `azure-pipelines.yml`) runs `npm run build`. The release task (`gulp updateVersion`, `gta-update-version`) bumps the version in `Constants.ts`, `package.json`, `README.md` and `DefaultSpecs.js` and regenerates nothing.
@@ -74,6 +76,22 @@ Constraints:
     -   Cons:
         -   Its output is generated and gitignored. It was not evaluated as a source of the config key list or of a JSON Schema, so it is not known to cover that need.
 
+For the low-code surface:
+
+-   **Option 6: Parse the OML files in the repository.**
+
+    -   Pros:
+        -   CI could regenerate the file.
+    -   Cons:
+        -   OML is a proprietary binary format with no supported reader outside Service Studio, and the files would have to be committed.
+
+-   **Option 7: Export from Service Studio, generate, commit the generated file, validate it offline.**
+    -   Pros:
+        -   Reads the real model (types, defaults, placeholders, the JavaScript each action calls) through the supported read tools.
+        -   The committed file is reviewable, and the offline check catches a file that no longer matches the API file.
+    -   Cons:
+        -   Only someone with the module open in Service Studio can regenerate it; CI cannot tell when the module changed.
+
 ## Decision Outcome
 
 Chosen option: **"Generate from the source, commit the output, fail the build when it is stale" (Option 3)**, because it is the only option that keeps agent context tied to the code without relying on contributors remembering, and it works from a plain checkout.
@@ -97,6 +115,16 @@ Rules the generators follow:
 -   Generation fails if an internal tool host appears in the output.
 -   Links in `llms.txt` are absolute GitHub URLs on the `dev` branch because the repository is public and the file is read outside a checkout.
 
+For the low-code surface, chosen option: **"Export from Service Studio, generate, commit the generated file, validate it offline" (Option 7)**, because the elements exist only in the module and Service Studio is the only supported reader.
+
+-   `scripts/export-lowcode-source.js` reads the OutSystemsMaps module and the OutSystemsMapsSample module through the Service Studio MCP server (read tools only; Service Studio asks the user to approve access) into a folder that is not committed. `scripts/generate-lowcode.js` turns it into `schemas/outsystems-maps.lowcode.json`: every public block (parameters with types, defaults and mandatory flags, placeholders, events), client action (with the `OutSystems.Maps` function it calls), server action, structure and static entity, plus usage examples from the sample module.
+-   Only public elements are documented. Elements that are not public are left out even when the sample uses them.
+-   Type names come from the module's own Model API code: structure attributes from the structures export, and parameter types from the code of each block and action. A type key that resolves to two different names fails the run.
+-   Wrong descriptions in the module are corrected in the generated file through an override list in the generator, removed once the module is fixed.
+-   `npm run lowcode:validate` checks the file offline: every type resolves to a built-in type or a public structure or static entity, every `jsApi` function exists in `outsystems-maps.api.json`, and every example uses documented elements and parameters. `npm run build:lowcode` runs the build plus this check; the default `npm run build` does not run it, so CI is unchanged.
+-   The skill and `llms.txt` are low-code first: block parameters, optional configs, additional blocks and client actions before the JavaScript API, which is presented as the way to extend what they do not offer.
+-   OML files and the exported folder are not committed.
+
 Positive consequences:
 
 -   The API surface, enum values, error codes and config keys shown to agents match the code at each commit.
@@ -113,10 +141,15 @@ Negative consequences:
 -   Because `package-lock.json` is gitignored, a different TypeScript patch version on another machine could in theory print a type differently and fail `schemas:check`. This has not been tested.
 -   The consumer skill's effect on agent answers has not been measured; its effectiveness evaluation could not be run in the environment used.
 -   `llms.txt` links point at `dev`, so they resolve only once the files are on that branch.
+-   The low-code file is only as current as the last export. After changing a public block, parameter, placeholder or action in the module, export and regenerate it; nothing fails when this is forgotten, except `lowcode:validate` when the change breaks a reference.
+-   Exporting is slow (the MCP server answers in about 30 s per element; the module and the sample take tens of minutes) and needs Service Studio and an approval.
+-   The low-code file is about 130 KB. It is meant to be looked up, not loaded whole.
 
 ## Links
 
 -   `scripts/generate-schemas.js`, `scripts/generate-llms-full.js`
+-   `scripts/export-lowcode-source.js`, `scripts/generate-lowcode.js`
+-   Sample module: https://outsystemsui.outsystems.com/OutSystemsMapsSample/
 
 ## Date
 

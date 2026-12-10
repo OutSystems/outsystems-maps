@@ -1,13 +1,17 @@
 ---
 name: using-outsystems-maps
 description: >-
-  Explains how to use and extend OutSystems Maps from the outside: the public
-  OutSystems.Maps API, the Google Maps and Leaflet providers, config objects,
-  markers, shapes, directions, drawing tools, file and heatmap layers, search
-  places, events, error codes and where each piece lives in src/. Use when asked
-  how to create or configure a map, add markers or shapes, calculate directions,
-  subscribe to map events, handle MAPS-* error codes, tell what only works on
-  Google Maps, or find where to add a map feature.
+  Explains how to use and extend OutSystems Maps. Low-code first: the Map,
+  LeafletMap, StaticMap and SearchPlaces blocks, the marker, shape, drawing
+  tool, layer and event blocks, their parameters, placeholders and events, and
+  the public client actions, with the sample module as worked examples. Then
+  the JavaScript API (OutSystems.Maps), the Google Maps and Leaflet providers,
+  config objects, error codes and where each piece lives in src/, for behaviour
+  the low-code elements do not offer. Use when asked how to create or configure
+  a map in an OutSystems app, add markers or shapes, calculate directions,
+  handle map, marker or shape events, handle MAPS-* error codes, tell what only
+  works on Google Maps, call Maps from a JavaScript node, or find where to add a
+  map feature.
 ---
 
 # Using OutSystems Maps
@@ -18,8 +22,9 @@ one AMD module, `dist/OutSystemsMaps.js`. Read versions (library, Google Maps,
 Leaflet, deck.gl) from the source and `package.json`; do not assume them.
 
 ## When to Use
-- How to create, initialize, configure, update or destroy a map or one of its parts.
-- Which `OutSystems.Maps.*` function to call, and with what arguments.
+- Building or changing a map in an OutSystems app: which block, parameter, placeholder, event or action to use.
+- How to create, initialize, configure, update or destroy a map or one of its parts from JavaScript.
+- Which `OutSystems.Maps.*` function to call, and with what arguments, for behaviour the low-code elements do not offer.
 - What differs between the Google and Leaflet providers.
 - Subscribing to events, reading `MAPS-*` error codes.
 - Locating the code behind a public function, or where to add a map feature.
@@ -27,6 +32,70 @@ Leaflet, deck.gl) from the source and `package.json`; do not assume them.
 ## When NOT to Use
 - Writing or running E2E tests: they live in the separate private repository `outsystems-maps-tests`.
 - Questions about OutSystems platform widgets that are not part of this library.
+
+## Low-code first
+
+In an OutSystems app, build the map with the library's own blocks, parameters,
+placeholders and actions. Use the JavaScript API only for behaviour they do not
+offer (next section). `schemas/outsystems-maps.lowcode.json` lists every
+**public** block, parameter, placeholder, event, client action, server action,
+structure and static entity with types, defaults, mandatory flags and
+descriptions, plus usage examples from the sample module. Look an element up
+there before using it; do not rely on names from memory. Elements that are not
+in that file are not part of the documented surface: do not use them.
+
+### Order of preference
+
+1. **Parameters** of the map block (`Map`, `LeafletMap`, `StaticMap`) or of `SearchPlaces`, and of each element block (`Marker`, `Circle`, ...).
+2. **Optional configs**: the `Optional...Configs` structure of each block (`OptionalMapConfigs`, `OptionalLeafletMapConfigs`, `OptionalStaticMapConfigs`, `OptionalMarkerConfigs`, `OptionalCircleConfigs`, ...), passed as a structure literal.
+3. **Additional blocks** dropped into a placeholder: markers, shapes, drawing tools, file and heatmap layers in the map's `AddOns_Placeholder`, and the event blocks.
+4. **Client actions** for what has to be read or changed at runtime.
+5. **JavaScript API** (`OutSystems.Maps.*` in a JavaScript node) only when 1 to 4 cannot do it.
+
+### Building a map
+
+1. **Pick the map block.** `Map` is the interactive Google map (`APIKey`), `LeafletMap` the interactive Leaflet/OpenStreetMap map (no key), `StaticMap` a non-interactive Google image whose markers go in `StaticMarkers` (a list of `StaticMarker`). `Center` takes an address or `"lat,lng"` (Leaflet: coordinates only) and defaults to `"42.3517926,-71.0467845"`; with markers, the map adjusts to show them all by default. `Height` takes `"300px"`, `"100%"` or `"100vh"`; empty fits the parent.
+2. **Add elements.** Drop them into the map's `AddOns_Placeholder`: `Marker` and `MarkerPopup` (`Position`, mandatory; a `MarkerPopup` holds its content in `Popup`, by default a `Layout_MarkerPopup` with `Header`, `Image`, `Description` and `Link`), the shapes `Circle` (`Center`, `Radius` in meters), `Rectangle` (`North`, `South`, `East`, `West`), `Polyline` (2 or more `Locations`) and `Polygon` (3 or more), `Drawing_Tools` with draw modes (`DrawMarker`, `DrawCircle`, `DrawPolyline`, `DrawPolygon`, `DrawRectangle`) in its `DrawingTools_Placeholder`, and the Google-only `FileLayer` (KML at a public `LayerURL`) and `HeatmapLayer` (`Points`). For a list of markers, put a List widget in the placeholder with a `Marker` inside.
+3. **Events.** Block events: `Map_Initialized` and `OnError` (a `MapErrors` identifier) on the maps, `OnClick` on markers, shapes and the file layer, `OnDrawingChange` on each draw mode, `OnPlaceSelect` and `OnError` on `SearchPlaces`. For other events, drop `MapEvent` in the map's `Events_Placeholder`, `MarkerEvent` in a marker's `MarkerEvents` or `ShapeEvent` in a shape's `ShapeEvents`, and pick `EventName` from `MapEventTriggered`, `MarkerEventTriggered` or `ShapeEventTriggered`; the block raises `Action`.
+4. **Runtime changes.** Client actions take the map's widget id (`MapWidgetId` or `MapId`; the map block instance's `Id`) or the element's (`MarkerId`, `ShapeWidgetId`, `CircleWidgetId`). Read the `Success` and `ErrorMessage` outputs where the action has them; the file lists each action's inputs and outputs.
+5. **Directions.** `SetDirections` (`Origin`, `Destination`, `TravelMode`, optional `Waypoints` and avoid flags), then `GetTotalDistanceFromDirection` / `GetTotalDurationFromDirection`, and `RemoveDirections`. On `LeafletMap`, call `LoadLeafletDirectionsPlugin` (`Provider`: `DirectionsProvider`) first. On Google, the Directions API must be enabled for the key.
+6. **Search.** `SearchPlaces` is a separate Google block (Places Autocomplete); `OnPlaceSelect` gives `Name`, `Address` and `Coordinates`. Set the map's `Center` from them to move the map.
+7. **Google key.** Set `APIKey` on the Google blocks, or leave it empty and set the site property `GoogleMapsServerKey` of the OutSystemsMaps module (the server action `GetGoogleMapsServerKey` returns the key set up for the component; `GetGoogleMapsVersion` returns the site property `GoogleMapsVersion`). The key needs the Geocoding, Maps JavaScript and Directions APIs; `SearchPlaces` needs Places API (New), drawing tools the Drawing API. Maps and `SearchPlaces` on one page must use the same key (`CFG_APIKeyDiffersFromPlacesToMaps`). `LeafletMap` needs no key.
+
+### Worked examples: the sample module
+
+The `OutSystemsMapsSample` module is the practical reference: the screens of its
+`Sample` flow each solve one task, and the `AddOns`, `MapsFlow` and `Locations`
+screens show one block each, usually on both `Map` and `LeafletMap`. The file
+lists the blocks (with placeholder and arguments), actions and explanations of
+each screen under `examples`.
+
+| Screen | Shows |
+| --- | --- |
+| `AddListOfMarkers` | A `Marker` in a List inside `AddOns_Placeholder`, one per record |
+| `MarkerClustering` | `OptionalConfigs: { MarkerClusterer: { Active: True, ... } }` on `Map` (Google only) |
+| `AddMarkerOnMapClick` | `MapEvent` with `EventName` `Click` in `Events_Placeholder`, adding a `Marker` at the clicked point |
+| `GetDraggableMarkerCoordinates` | `Marker` with `{ AllowDrag: True }` and a `MarkerEvent` on `DragEnd` |
+| `GetCircle` | `Circle` and the `GetCircleShape` action |
+| `AllowUsersToDrawOnMap` | `Drawing_Tools` with `DrawCircle` and its `OnDrawingChange` event |
+| `ShowDirectionsOnMap` | `SetDirections` with `MapId: Map.Id`, `Origin`, `Destination` and `TravelMode` |
+| `UpdateMapCenterBasedOnSearch` | Setting the map's `Center` from a place the user searched |
+| `Map`, `LeafletMap`, `StaticMap` | Each map block with its main parameters and optional configs |
+| `Marker`, `MarkerPopup` | Marker options (`IconURL`, `Title`, `Label`, `AllowDrag`); `MarkerPopup` with `Layout_MarkerPopup` in `Popup` |
+| `Circle`, `Rectangle`, `Polygon`, `Polyline` | Each shape, with `Stroke` and `Fill` in its optional configs |
+| `DrawingTools` | `Drawing_Tools` with every draw mode |
+| `FileLayer`, `HeatmapLayer` | The Google-only layers (KML URL; heatmap `Points`) |
+| `SearchPlaces` | The `SearchPlaces` block next to a `Map` |
+| `MapOverview` | A `Map` and a `LeafletMap` side by side |
+
+## Extending with the JavaScript API
+
+Everything below is the JavaScript API. Reach for it only for behaviour the
+blocks, parameters and client actions above do not offer. Every public client
+action wraps exactly one function, named in its `jsApi` field in
+`schemas/outsystems-maps.lowcode.json`: for the same effect from a JavaScript
+node, call that function. Using the Google Maps or Leaflet objects directly is
+outside the documented API.
 
 ## Core rules (what makes this API different)
 
@@ -172,7 +241,17 @@ Callbacks never receive provider event objects (ARCHITECTURE.md T5).
 
 ## Machine-readable reference
 
-Generated from the source (regenerate with `npm run schemas:generate`):
+- `schemas/outsystems-maps.lowcode.json`: the low-code surface (public blocks,
+  parameters, placeholders, events, client and server actions, structures,
+  static entities, usage examples) and, per client action, the JavaScript
+  function it wraps. Generated from the OutSystemsMaps module in Service Studio
+  by `npm run lowcode:export` and `npm run lowcode:generate`; `npm run
+  lowcode:validate` (run by `npm run build:lowcode`, not by the default build)
+  checks it against the API file below. CI cannot regenerate it: only Service
+  Studio can read the module.
+
+Generated from the source (regenerate with `npm run schemas:generate`; the
+build fails when they are stale):
 
 - `schemas/outsystems-maps.api.json`: every exported function of the
   `OutSystems.Maps` namespaces with parameter types, all enums under
@@ -206,6 +285,18 @@ provider types into `OSFramework/` or `OutSystems/` (T1, T2). Provider options
 are built in the provider's config class (`getProviderConfig`, T4).
 
 ## Common mistakes
+
+❌ Writing a JavaScript node for something a block, parameter or client action already does.
+✅ Check `schemas/outsystems-maps.lowcode.json` first; use only the elements it lists.
+
+❌ Using `FileLayer`, `HeatmapLayer`, `StaticMap` or `SearchPlaces` with `LeafletMap`.
+✅ They are Google-only; on Leaflet use markers, shapes, drawing tools and directions.
+
+❌ Passing a marker's or shape's `Id` where the map's `Id` is expected (`MapWidgetId` / `MapId`), or the other way round.
+✅ Map actions take the map block instance's `Id`; marker and shape actions take the element's.
+
+❌ Calling `SetDirections` on a `LeafletMap` without `LoadLeafletDirectionsPlugin`.
+✅ Call `LoadLeafletDirectionsPlugin` for that map first; `SetDirections`, `GetTotalDistanceFromDirection` and `GetTotalDurationFromDirection` need it.
 
 ❌ Passing an object: `CreateMap(id, "Google", "Map", { zoom: 10 })`
 ✅ Passing a string: `CreateMap(id, "Google", "Map", JSON.stringify({ zoom: 10 }))`
