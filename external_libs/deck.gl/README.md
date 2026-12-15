@@ -35,8 +35,11 @@ npm run build
 
 The build is reproducible: the same `package-lock.json` gives a byte-identical `dist/deckgl_bundle.js`.
 
+esbuild writes `"\t"` inside string literals as a raw tab, and Service Studio turns raw tabs in a script into four spaces, which changes those strings. So after bundling, `build.mjs` writes each tab as the escape `\t`, and stops with an error if that changes the code (it compares both versions minified). The served script also gets a UTF-8 BOM, which is harmless.
+
 Then, in the OutSystems Maps module:
 
 1. Replace the content of the `deckgl_bundle` script with `dist/deckgl_bundle.js`.
 2. Update the script's Description, which still names the unpkg `deck.gl@9.4.1/dist.min.js`, to: `deck.gl 9.4.1 UMD bundle, rebuilt from external_libs/deck.gl (fast-xml-parser 5.12.1). Don't replace it with the upstream dist.min.js.`
 3. Publish it, then republish the modules that use Maps: the script is served from the consumer module's path.
+4. To check what's live, fetch `/<ConsumerModule>/scripts/<MapsModule>.deckgl_bundle.js`, drop its first 3 bytes (the BOM) and compare it with `dist/deckgl_bundle.js`: they must be identical.

@@ -1,8 +1,8 @@
 // Builds dist/deckgl_bundle.js: the deck.gl standalone UMD bundle (global `deck`), rebuilt with the
 // settings upstream uses for dist.min.js (ocular-bundle: esbuild, UMD, h3-js external) so we can
 // pin its transitive dependencies (see package.json "overrides").
-import { build } from 'esbuild';
-import { existsSync, readFileSync } from 'node:fs';
+import { build, transform } from 'esbuild';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -37,6 +37,8 @@ const banner = `/*!
         else if (typeof exports === 'object') exports['deck'] = factory();
   else root['deck'] = factory();})(globalThis, function () {`;
 
+const outfile = 'dist/deckgl_bundle.js';
+
 const footer = `
       return __exports__;
       });`;
@@ -67,7 +69,7 @@ const h3Global = {
 
 await build({
 	entryPoints: ['src/index.js'],
-	outfile: 'dist/deckgl_bundle.js',
+	outfile,
 	bundle: true,
 	minify: true,
 	format: 'iife',
@@ -80,3 +82,13 @@ await build({
 	plugins: [deckCoreInternals, h3Global],
 	logLevel: 'info',
 });
+
+// esbuild writes "\t" in string literals as a raw tab, and OutSystems Script elements turn raw tabs
+// into four spaces, which changes those strings. Write each tab as the escape "\t" instead, then
+// check the code is the same: minifying both versions must give the same output.
+const code = readFileSync(outfile, 'utf8');
+const escaped = code.replaceAll('\t', '\\t');
+const [before, after] = await Promise.all([code, escaped].map((c) => transform(c, { minify: true })));
+if (before.code !== after.code) throw new Error('Escaping the tabs in the bundle changed its code');
+writeFileSync(outfile, escaped);
+console.log(`Escaped ${escaped.length - code.length} tab(s) in ${outfile}`);
