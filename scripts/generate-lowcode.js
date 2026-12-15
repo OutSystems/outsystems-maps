@@ -16,7 +16,10 @@
  *
  * <dir> holds query.json (runQuery result), structures.txt (getStructures),
  * blocks/<Name>.txt and actions/<Name>.txt (Model API code of each element),
- * and optionally sample/<Node>.txt (Model API code of sample screens and blocks).
+ * optionally sample/list.json and sample/<Node>.txt (Model API code of sample
+ * screens and blocks), and export.json (the sample flows read), which the
+ * exporter writes only when the export is complete. A folder without it, or
+ * without a sample file for every node of those flows, is refused.
  *
  * Only PUBLIC elements are documented. The output is deterministic for a given
  * export: elements, parameters, enum values and examples (by flow, then name)
@@ -404,16 +407,45 @@ const parseActionCode = (code) => {
 	};
 };
 
-// Follows calls between client actions (public ones wrap private ones) and
-// collects every JavaScript API function the action ends up calling.
-const collectJsApi = (name, readCode, depth, seen) => {
-	const code = readCode(name);
-	if (code === undefined || seen.has(name) || depth > MAX_ACTION_DEPTH) {
-		return [];
+// Reads the code of the given actions; those without code (of another module)
+// are left out.
+const readLevel = (names, readCode) =>
+	names.map((action) => ({ action, code: readCode(action) })).filter(({ code }) => code !== undefined);
+
+const actionNames = (level) => level.map(({ action }) => action).join(', ');
+
+const unseenNames = (names, seen) => [...new Set(names)].filter((name) => !seen.has(name));
+
+// Follows calls between client actions (public ones wrap private ones), level
+// by level, and collects every JavaScript API function the action ends up
+// calling. A call chain deeper than the limit fails, so jsApi is never
+// silently incomplete.
+const collectJsApi = (name, readCode) => {
+	const seen = new Set([name]);
+	const found = [];
+	let level = readLevel([name], readCode);
+	let depth = 0;
+	while (level.length > 0) {
+		if (depth > MAX_ACTION_DEPTH) {
+			const deeper = actionNames(level);
+			throw new Error(
+				`${name} calls ${deeper} more than ${MAX_ACTION_DEPTH} levels deep, so its jsApi would be incomplete: raise MAX_ACTION_DEPTH`
+			);
+		}
+		const called = [];
+		for (const { code } of level) {
+			const parsed = parseActionCode(code);
+			found.push(...parsed.jsApi);
+			called.push(...parsed.calls);
+		}
+		const fresh = unseenNames(called, seen);
+		for (const action of fresh) {
+			seen.add(action);
+		}
+		level = readLevel(fresh, readCode);
+		depth += 1;
 	}
-	seen.add(name);
-	const parsed = parseActionCode(code);
-	return [...parsed.jsApi, ...parsed.calls.flatMap((called) => collectJsApi(called, readCode, depth + 1, seen))];
+	return found;
 };
 
 // ---------------------------------------------------------------------------
@@ -585,10 +617,7 @@ const buildExamples = (dir, snapshotFlows, publicNames, isDocumented) => {
 	};
 	for (const flow of snapshotFlows) {
 		for (const screen of flow.Nodes) {
-			const code = readOptional(dir, `sample/${screen.Name}.txt`);
-			if (code === undefined) {
-				continue;
-			}
+			const code = readSource(dir, `sample/${screen.Name}.txt`);
 			const parsed = parseSampleCode(code);
 			examples.push({
 				name: screen.Name,
@@ -670,7 +699,7 @@ const toServerAction = (action, resolve) => ({
 const toAction = (action, resolve, readCode) => {
 	const details = parseActionCode(readCode(action.Name) ?? '');
 	const noDefaults = new Map();
-	const jsApi = [...new Set(collectJsApi(action.Name, readCode, 0, new Set()))].sort(compareStrings);
+	const jsApi = [...new Set(collectJsApi(action.Name, readCode))].sort(compareStrings);
 	return {
 		name: action.Name,
 		kind: 'client-action',
@@ -697,6 +726,37 @@ const toEnum = (entity) => ({
 // Every public block and client action needs its Model API code: without it the
 // file would silently lose defaults, placeholders and jsApi. Private actions
 // may be missing (an action of another module cannot be exported).
+// export.json is written last by the exporter, only when every element was
+// read, so its absence means a failed (or older) export.
+const readExportManifest = (dir) => {
+	const text = readOptional(dir, 'export.json');
+	if (text === undefined) {
+		throw new Error(
+			`${dir} has no export.json: the export failed or was made by an older exporter, export it again`
+		);
+	}
+	return JSON.parse(text);
+};
+
+// The sample flows the exporter read, each of which must have a file per node,
+// so a screen that failed to export is not taken for one that was not asked for.
+const exportedSampleFlows = (dir, manifest) => {
+	if (manifest.sampleFlows.length === 0) {
+		return [];
+	}
+	const flows = JSON.parse(readSource(dir, 'sample/list.json')).data.Root.MobileFlows.filter((flow) =>
+		manifest.sampleFlows.includes(flow.Name)
+	);
+	const missing = flows
+		.flatMap((flow) => flow.Nodes)
+		.map((node) => `sample/${node.Name}.txt`)
+		.filter((relative) => !fs.existsSync(path.join(dir, relative)));
+	if (missing.length > 0) {
+		throw new Error(`The export is incomplete, export it again. Missing:\n  ${missing.join('\n  ')}`);
+	}
+	return flows;
+};
+
 const assertCompleteExport = (dir, publicNodes, publicActions) => {
 	const missing = [
 		...publicNodes.map((node) => `blocks/${node.Name}.txt`),
@@ -711,6 +771,7 @@ const build = (dir) => {
 	const snapshot = JSON.parse(readSource(dir, 'query.json')).data.Root;
 	const publicNodes = snapshot.MobileFlows.flatMap((flow) => flow.Nodes).filter((item) => item.Public === true);
 	const publicActions = snapshot.ClientActions.filter((item) => item.Public === true);
+	const manifest = readExportManifest(dir);
 	assertCompleteExport(dir, publicNodes, publicActions);
 	console.log(
 		`Source: ${snapshot.Name}, ${/Version \d+\.\d+\.\d+/.exec(snapshot.Description ?? '') ?? 'no version'}`
@@ -742,22 +803,19 @@ const build = (dir) => {
 	);
 	const enums = snapshot.Entities.filter((entity) => entity.Public === true).map(toEnum);
 	const version = /Version (\d+\.\d+\.\d+)/.exec(snapshot.Description ?? '');
-	const sampleList = readOptional(dir, 'sample/list.json');
+	const sampleFlows = exportedSampleFlows(dir, manifest);
 	const publicNames = {
 		blocks: new Set(blocks.map((block) => block.name)),
 		clientActions: new Set(actions.map((action) => action.name)),
 		serverActions: new Set(serverActions.map((action) => action.name)),
 	};
-	const examples =
-		sampleList === undefined
-			? []
-			: buildExamples(
-					dir,
-					JSON.parse(sampleList).data.Root.MobileFlows,
-					publicNames,
-					createDescriptionFilter([...blocks, ...actions, ...serverActions, ...structures])
-				);
-	if (sampleList !== undefined && examples.length === 0) {
+	const examples = buildExamples(
+		dir,
+		sampleFlows,
+		publicNames,
+		createDescriptionFilter([...blocks, ...actions, ...serverActions, ...structures])
+	);
+	if (sampleFlows.length > 0 && examples.length === 0) {
 		throw new Error(`The sample screens use no public element of ${MODULE_NAME}: check the module name`);
 	}
 	return dropUndefined({

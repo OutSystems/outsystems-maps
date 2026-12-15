@@ -17,7 +17,9 @@
  *
  * The server answers slowly (about 30 s per element; 4 run in parallel): a
  * module and its sample take tens of minutes. The run fails (exit code 1) when
- * any element could not be read, after writing what it could.
+ * any element could not be read, after writing what it could. export.json is
+ * written last, only when every element was read: the generator refuses a
+ * folder without it.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -187,6 +189,14 @@ const exportPrivateActions = async (moduleName, dir, publicNames, failures) => {
 		);
 		pending = exported.flatMap(calledActions);
 	}
+	// Actions called deeper than the limit are not read, so the generator could
+	// miss the JavaScript API they call: fail instead of dropping them.
+	const unread = [...new Set(pending)].filter((name) => !known.has(name));
+	if (unread.length > 0) {
+		failures.push(
+			`private actions called more than ${MAX_PRIVATE_DEPTH} levels deep, raise MAX_PRIVATE_DEPTH (${[...unread].sort((a, b) => a.localeCompare(b)).join(', ')})`
+		);
+	}
 };
 
 // The screens and blocks of the sample module show how the library is used.
@@ -299,13 +309,17 @@ const main = async () => {
 	);
 	console.log(`Exported ${blocks.length} blocks and ${actions.length} actions of ${root.Name} to ${dir}`);
 	const sampleName = argValue('--sample');
+	const sampleFlows = sampleName ? argValue('--sample-flows', DEFAULT_SAMPLE_FLOWS).split(',') : [];
 	if (sampleName) {
-		await exportSample(sampleName, dir, argValue('--sample-flows', DEFAULT_SAMPLE_FLOWS).split(','), failures);
+		await exportSample(sampleName, dir, sampleFlows, failures);
 	}
 	if (failures.length > 0) {
 		console.error(`Not exported, so the export is incomplete:\n  ${sortedList(failures)}`);
 		process.exit(1);
 	}
+	// Written last and only on success: it marks the export as complete and
+	// tells the generator which sample flows were read.
+	write(dir, 'export.json', `${JSON.stringify({ sampleFlows }, null, '\t')}\n`);
 };
 
 main().catch((error) => {
