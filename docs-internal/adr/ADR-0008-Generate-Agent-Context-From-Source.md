@@ -99,12 +99,12 @@ Chosen option: **"Generate from the source, commit the output, fail the build wh
 What is generated, all from files in this repository:
 
 -   `schemas/outsystems-maps.api.json` and `schemas/outsystems-maps.config.schema.json`, by `scripts/generate-schemas.js` using the TypeScript compiler API. The API file lists the exported functions of each `OutSystems.Maps` namespace with parameter types, the `OSFramework.Maps` and `Provider` enums with values (including `ErrorCodes` and the Leaflet Directions providers) and the `Success` and `Unsupported` response constants. The schema file has one definition per class that extends `AbstractConfiguration` (map, marker, shape, drawing tools, layers and search places configs, per provider).
--   `llms-full.txt`, by `scripts/generate-llms-full.js`, from `llms.txt` plus the consumer skill, `CLAUDE.md`, `ARCHITECTURE.md`, `.github/CONTRIBUTING.md` and `ErrorCodes.ts`.
--   `llms.txt` and the consumer skill (`.claude/skills/using-outsystems-maps/`) stay hand-written. They hold judgement the source cannot (what to avoid, where to look).
+-   `llms-full.txt`, by `scripts/generate-llms-full.js`, from `llms.txt` plus `guides/using-outsystems-maps.md`, `CLAUDE.md`, `ARCHITECTURE.md`, `.github/CONTRIBUTING.md` and `ErrorCodes.ts`.
+-   `llms.txt` and the guide `guides/using-outsystems-maps.md` stay hand-written. They hold judgement the source cannot (what to avoid, where to look). The guide is plain library documentation, linked from `llms.txt` and bundled in `llms-full.txt`, so any tool or reader can use it; the `using-outsystems-maps` skill only points to it, so Claude Code still loads it for contributors. It is in `guides/` because `docs/` is ignored by git (TypeDoc writes there).
 
 How it is enforced:
 
--   `npm run build` is now `build:local && llms:check && schemas:check`. `build:local` is the previous build (`gulp createProduction --target`, `lintfix`, `lint`). CI already runs `npm run build`, so a stale generated file fails CI.
+-   `npm run build` is now `build:local && llms:check && schemas:check && lowcode:validate` (`lowcode:validate`: see Option 7). `build:local` is the previous build (`gulp createProduction --target`, `lintfix`, `lint`). CI already runs `npm run build`, so a stale generated file fails CI.
 -   The checks run after `build:local`, because `lintfix` can rewrite source files that feed the generated output.
 -   Regenerate with `npm run schemas:generate` and `npm run llms:generate`.
 
@@ -121,11 +121,11 @@ For the low-code surface, chosen option: **"Export from Service Studio, generate
 -   Only public elements are documented. Elements that are not public are left out even when the sample uses them.
 -   Type names come from the module's own Model API code: structure attributes from the structures export, and parameter types from the code of each block and action. A type key that resolves to two different names fails the run. A key the Model API cannot name is mapped by hand in the generator (`TYPE_OVERRIDES`), with its evidence repeated in the file's `typeNotes`: today only `Object`, which the Model API prints as NOT_IMPLEMENTED.
 -   Wrong event descriptions in the module are corrected in the generated file through an override list in the generator, removed once the module is fixed.
--   A partial export is never used: the exporter writes only to a new or empty folder and fails when it could not read an element (other than an action of another module), and the generator refuses an export that lacks the code of a public block or action.
+-   A partial export is never used: the exporter writes only to a new or empty folder and fails when it could not read an element (other than an action of another module), and writes `export.json` last, only when every element was read, with the sample flows it read. The generator refuses a folder without `export.json`, one that lacks the code of a public block or action, and one that lacks a sample screen or block of those flows.
 -   As for the other generators, generation fails if an internal tool host appears in the output; `lowcode:validate` checks it too, because module descriptions and sample texts are free text.
 -   The two scripts are shared with the OutSystems Charts and Data Grid repositories: only a "Product settings" block at the top of each differs.
--   `npm run lowcode:validate` checks the file offline: every type resolves to a built-in type or a public structure or static entity, every `jsApi` function exists in `outsystems-maps.api.json`, and every example uses documented elements and parameters. `npm run build:lowcode` runs the build plus this check; the default `npm run build` does not run it, so CI is unchanged.
--   The skill and `llms.txt` are low-code first: block parameters, optional configs, additional blocks and client actions before the JavaScript API, which is presented as the way to extend what they do not offer.
+-   `npm run lowcode:validate` checks the file offline: every type resolves to a built-in type or a public structure or static entity, every `jsApi` function exists in `outsystems-maps.api.json`, and every example uses documented elements and parameters. It needs no Service Studio, so `npm run build` runs it, and with it CI, without a new job.
+-   The guide and `llms.txt` are low-code first: block parameters, optional configs, additional blocks and client actions before the JavaScript API, which is presented as the way to extend what they do not offer.
 -   OML files and the exported folder are not committed.
 
 Positive consequences:
@@ -142,13 +142,14 @@ Negative consequences:
 -   Config classes are provider specific, so a consumer must pick the definition for the provider in use.
 -   Only the `OutSystems.Maps` namespaces are listed; the deprecated forwarders are not. Structures such as the Directions `Options` are not in the schemas.
 -   Because `package-lock.json` is gitignored, a different TypeScript patch version on another machine could in theory print a type differently and fail `schemas:check`. This has not been tested.
--   The consumer skill's effect on agent answers has not been measured; its effectiveness evaluation could not be run in the environment used.
+-   The guide's effect on agent answers is not measured.
 -   `llms.txt` links point at `dev`, so they resolve only once the files are on that branch.
 -   The low-code file is only as current as the last export. After changing a public block, parameter, placeholder or action in the module, export and regenerate it; nothing fails when this is forgotten, except `lowcode:validate` when the change breaks a reference.
 -   Exporting is slow (the MCP server answers in about 30 s per element; the module and the sample take tens of minutes) and needs Service Studio and an approval.
 -   The file records the module version it was read from (`module.moduleVersion`), which can lag the library version in `package.json` (the module is bumped at release).
--   CI runs neither the export nor `lowcode:validate`, so renaming or removing a public `OutSystems.Maps` function can break the file's `jsApi` entries without failing CI. Run `npm run build:lowcode` when changing one.
+-   CI does not run the export: only `lowcode:validate` runs in the build, so renaming or removing a public `OutSystems.Maps` function that a `jsApi` entry points at fails the build, but a change in the module is only seen after the next export.
 -   A change to the shared scripts has to be copied to the Charts and Data Grid repositories.
+-   Exports made before `export.json` existed are refused: export again before regenerating.
 -   The low-code file is about 130 KB. It is meant to be looked up, not loaded whole.
 
 ## Links
@@ -159,4 +160,4 @@ Negative consequences:
 
 ## Date
 
-2026-12-09 (low-code surface added 2026-12-10)
+2026-12-09 (low-code surface added 2026-12-10; guide moved to `guides/`, `lowcode:validate` added to the build and `export.json` added 2026-12-15)

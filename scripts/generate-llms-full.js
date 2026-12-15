@@ -17,7 +17,7 @@ const OUTPUT = path.join(ROOT, 'llms-full.txt');
 
 // Order matters: it is the reading order in the output.
 const SOURCES = [
-	{ file: '.claude/skills/using-outsystems-maps/SKILL.md', type: 'markdown', stripFrontmatter: true },
+	{ file: 'guides/using-outsystems-maps.md', type: 'markdown' },
 	{ file: 'CLAUDE.md', type: 'markdown' },
 	{ file: 'ARCHITECTURE.md', type: 'markdown' },
 	{ file: '.github/CONTRIBUTING.md', type: 'markdown' },

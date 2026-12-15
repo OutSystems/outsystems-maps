@@ -86,9 +86,9 @@ The PR template requires:
 3. No ESLint errors: `npm run lint`
 4. Add JSDoc comments (type `/**` above functions)
 
-`schemas/outsystems-maps.lowcode.json` is different: it describes the public blocks, parameters, placeholders and client/server actions of the OutSystemsMaps module, which only Service Studio can read, so `npm run build:lowcode` (the build plus `lowcode:validate`) validates it against `outsystems-maps.api.json`, but nothing can regenerate it without Service Studio. The default `npm run build` does not check it, and neither does CI: run `npm run build:lowcode` also when you rename or remove a public JavaScript API function, because the file's `jsApi` entries point at them. After changing a public block, parameter, placeholder or action in the module, export and regenerate it and commit only the generated file. The export needs Service Studio open with the module (and the sample) loaded and its MCP Server enabled; `lowcode:export` asks for an access approval unless `SERVICESTUDIO_MCP_TOKEN` holds a session token, writes only to a new or empty folder (delete `.lowcode-source` first), and fails when it could not read every element: don't generate from a failed export. Do not commit OML files or the exported folder.
+`schemas/outsystems-maps.lowcode.json` is different: it describes the public blocks, parameters, placeholders and client/server actions of the OutSystemsMaps module, which only Service Studio can read. `npm run build` (and so CI) validates it offline against `outsystems-maps.api.json` with `lowcode:validate`, so renaming or removing a public JavaScript API function that its `jsApi` entries point at fails the build, but nothing can regenerate it without Service Studio. After changing a public block, parameter, placeholder or action in the module, export and regenerate it and commit only the generated file. The export needs Service Studio open with the module (and the sample) loaded and its MCP Server enabled; `lowcode:export` asks for an access approval unless `SERVICESTUDIO_MCP_TOKEN` holds a session token, writes only to a new or empty folder (delete `.lowcode-source` first), and fails when it could not read every element. It writes `export.json` last, only when the export is complete, and the generator refuses a folder without it or with a sample screen missing. Do not commit OML files or the exported folder.
 
-`scripts/export-lowcode-source.js` and `scripts/generate-lowcode.js` are shared with the OutSystems Charts and Data Grid repositories: only the "Product settings" block at the top of each differs. When you change the code below it, make the same change there.
+`scripts/export-lowcode-source.js` and `scripts/generate-lowcode.js` are shared with the [OutSystems Charts](https://github.com/OutSystems/outsystems-charts) and [OutSystems Data Grid](https://github.com/OutSystems/outsystems-datagrid) repositories: only the "Product settings" block at the top of each differs. When you change the code below it, make the same change there.
 
 
 
@@ -98,8 +98,7 @@ The PR template requires:
 |---------|-------------|
 | `npm run setup` | Install dependencies and start dev server |
 | `npm run dev` | Start development server with hot reload at http://localhost:3000 |
-| `npm run build` | `build:local` + `llms:check` + `schemas:check` (what CI runs) |
-| `npm run build:lowcode` | `build`, then `lowcode:validate` (the build plus the low-code check) |
+| `npm run build` | `build:local` + `llms:check` + `schemas:check` + `lowcode:validate` (what CI runs) |
 | `npm run build:local` | Production build: clean + transpile + lintfix + lint |
 | `npm run llms:generate` | Regenerate `llms-full.txt` from the repo docs |
 | `npm run llms:check` | Fail if `llms-full.txt` is stale |

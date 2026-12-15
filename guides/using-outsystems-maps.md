@@ -1,19 +1,3 @@
----
-name: using-outsystems-maps
-description: >-
-  Explains how to use and extend OutSystems Maps. Low-code first: the Map,
-  LeafletMap, StaticMap and SearchPlaces blocks, the marker, shape, drawing
-  tool, layer and event blocks, their parameters, placeholders and events, and
-  the public client actions, with the sample module as worked examples. Then
-  the JavaScript API (OutSystems.Maps), the Google Maps and Leaflet providers,
-  config objects, error codes and where each piece lives in src/, for behaviour
-  the low-code elements do not offer. Use when asked how to create or configure
-  a map in an OutSystems app, add markers or shapes, calculate directions,
-  handle map, marker or shape events, handle MAPS-* error codes, tell what only
-  works on Google Maps, call Maps from a JavaScript node, or find where to add a
-  map feature.
----
-
 # Using OutSystems Maps
 
 OutSystems Maps is a TypeScript library that puts Google Maps and
@@ -21,7 +5,7 @@ Leaflet/OpenStreetMap behind one public API, `OutSystems.Maps`. It compiles to
 one AMD module, `dist/OutSystemsMaps.js`. Read versions (library, Google Maps,
 Leaflet, deck.gl) from the source and `package.json`; do not assume them.
 
-## When to Use
+## What this covers
 - Building or changing a map in an OutSystems app: which block, parameter, placeholder, event or action to use.
 - How to create, initialize, configure, update or destroy a map or one of its parts from JavaScript.
 - Which `OutSystems.Maps.*` function to call, and with what arguments, for behaviour the low-code elements do not offer.
@@ -29,7 +13,7 @@ Leaflet, deck.gl) from the source and `package.json`; do not assume them.
 - Subscribing to events, reading `MAPS-*` error codes.
 - Locating the code behind a public function, or where to add a map feature.
 
-## When NOT to Use
+## Not covered here
 - Writing or running E2E tests: they live in the separate private repository `outsystems-maps-tests`.
 - Questions about OutSystems platform widgets that are not part of this library.
 
@@ -246,9 +230,8 @@ Callbacks never receive provider event objects (ARCHITECTURE.md T5).
   static entities, usage examples) and, per client action, the JavaScript
   function it wraps. Generated from the OutSystemsMaps module in Service Studio
   by `npm run lowcode:export` and `npm run lowcode:generate`; `npm run
-  lowcode:validate` (run by `npm run build:lowcode`, not by the default build)
-  checks it against the API file below. CI cannot regenerate it: only Service
-  Studio can read the module.
+  lowcode:validate` (part of `npm run build`) checks it against the API file
+  below. CI cannot regenerate it: only Service Studio can read the module.
 
 Generated from the source (regenerate with `npm run schemas:generate`; the
 build fails when they are stale):
