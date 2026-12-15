@@ -6,7 +6,6 @@ namespace OSFramework.Maps.Configuration {
 			let key;
 			for (key in _localConfig) {
 				// Skip keys that would tamper with the configuration's prototype chain (prototype pollution).
-				// Kept as explicit equality so CodeQL recognises the sanitizer.
 				if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
 					continue;
 				}
