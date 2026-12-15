@@ -169,6 +169,7 @@ Current contents:
 | Folder | Global exposed | Bundle path |
 |---|---|---|
 | `loaders.gl/` | `window.loaders` | `loaders.gl/dist/loaders.gl.js` |
+| `deck.gl/` | `window.deck` | `deck.gl/dist/deckgl_bundle.js` |
 
 ### Rebuild process
 
@@ -217,9 +218,19 @@ require an `external_libs/` subfolder. They continue to be referenced as
 from their own published bundles. `external_libs/` is reserved exclusively for
 libraries that are **only** distributed as ESM/CJS.
 
+**Exception: `deck.gl/` (RPM-7557).** deck.gl ships its own UMD bundle, but the
+prebuilt `dist.min.js` inlines a transitive dependency (`fast-xml-parser@5.5.11`)
+that SAST tools flag, and a prebuilt bundle can't be given different dependency
+versions. `external_libs/deck.gl/` rebuilds the full upstream bundle with npm
+`overrides`. It uses esbuild (`build.mjs`) instead of rollup because that is how
+upstream builds `dist.min.js` (`ocular-bundle`), so the rebuilt bundle keeps the
+same UMD wrapper, `h3-js` external and `window.deck` members. Drop the folder
+once an upstream deck.gl release no longer contains the flagged code.
+
 ## Links
 
 - ROU-12785 (deck.gl FileLayer — first consumer of the pattern)
+- RPM-7557 (deck.gl bundle rebuilt to update `fast-xml-parser`)
 - Vendoring workflow reference: documented in this ADR
 - [loaders.gl KMLLoader documentation](https://loaders.gl/docs/modules/kml/api-reference/kml-loader)
 

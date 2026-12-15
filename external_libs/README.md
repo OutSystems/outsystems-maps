@@ -18,6 +18,7 @@ The root `package.json` only references these libraries as `devDependencies` (vi
 | Folder | Global exposed | Formats supported | Bundle |
 |---|---|---|---|
 | `loaders.gl/` | `window.loaders` | KML, GPX, TCX | `loaders.gl/dist/loaders.gl.js` |
+| `deck.gl/` | `window.deck` | Full deck.gl bundle (rebuilt with esbuild, see its README) | `deck.gl/dist/deckgl_bundle.js` |
 
 ## Adding a new library
 
