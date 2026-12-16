@@ -588,7 +588,7 @@ graph TB
 | Google Routes API | Sync (HTTPS) | Calculate directions and route polylines via `routes.googleapis.com/directions/v2:computeRoutes` |
 | @googlemaps/markerclusterer | Sync (JavaScript Library) | Create and manage per-zoom-level clusters for large marker volumes (v2.6.2) |
 | Terra Draw | Sync (JavaScript Library) | Drawing tools on Google maps, replacing the Google Drawing Manager; loaded at runtime, types from v1.39.0 |
-| deck.gl | Sync (JavaScript Library) | Heatmap and file layers on Google maps, via `GoogleMapsOverlay`; loaded at runtime, types from v9.4.1 |
+| deck.gl | Sync (JavaScript Library) | Heatmap and file layers on Google maps, via `GoogleMapsOverlay`; bundled in `external_libs/deck.gl` (v9.4.1, with fast-xml-parser 5.12.1), types from the same version |
 | loaders.gl | Sync (JavaScript Library) | Parse KML, GPX and TCX files for the deck.gl file layer; bundled in `external_libs/loaders.gl` (v4.5.4) |
 | OpenStreetMap Tiles | Sync (HTTPS) | Render Leaflet-based maps with OSM tile layers from `tile.openstreetmap.org` |
 | Leaflet | Sync (JavaScript Library) | Open-source map engine behind the Leaflet provider (v1.9.4, bundled in `src/Files/Leaflet/`) |
