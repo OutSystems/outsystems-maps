@@ -5,8 +5,16 @@ code/*.bat
 code/package-lock.json
 package-lock.json
 
-!docs/Licenses
-!docs/README.md
+# Per-developer Claude Code permission grants (local only)
+.claude/settings.local.json
+
+# Generated TypeDoc output
+docs/
+
+# Local implementation plans and drafts (never committed)
+specs/
+
+# Local development files from external libraries
 !external_libs/**/dist
 !external_libs/**/dist/**
 !external_libs/**/package-lock.json
