@@ -18,3 +18,6 @@ specs/
 !external_libs/**/dist
 !external_libs/**/dist/**
 !external_libs/**/package-lock.json
+
+# Low-code export from Service Studio (holds private elements and ids; never commit)
+.lowcode-source/
