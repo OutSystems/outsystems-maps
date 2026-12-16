@@ -14,12 +14,13 @@ The prebuilt `deck.gl@9.4.1/dist.min.js` contains `fast-xml-parser@5.5.11` (thro
 |---|---|---|
 | `deck.gl` | 9.4.1 | Same as the root `@deck.gl/*` `devDependencies` |
 | `fast-xml-parser` (override) | 5.12.1 | No `addExternalEntities` regex |
+| `fflate`, `image-size` (override) | 0.7.5, 2.3.0 | Fix npm audit advisories (GHSA-px8p-9vwx-vf98, GHSA-w3rx-r6r6-pgpr). Neither is in the bundle: `image-size` comes with the Node-only `texture-compressor`, and the bundle has no `fflate` code |
 | `@luma.gl/*` (override) | 9.4.2 | Same as the upstream bundle |
 | `@loaders.gl/*` (override) | 4.4.3, and 4.4.5 under `@luma.gl/gltf` | Same as the upstream bundle |
 | `@math.gl/*` (override) | 4.1.0 | Same as the upstream bundle |
 | `@probe.gl/*` (override) | 4.1.1 | Same as the upstream bundle |
 
-The overrides pin every library in the bundle to the version in deck.gl 9.4.1's `yarn.lock`, so `fast-xml-parser` is the only one that changes. Without them, npm resolves newer patch versions than the upstream bundle.
+The overrides pin every library in the bundle to the version in deck.gl 9.4.1's `yarn.lock`, so `fast-xml-parser` is the only one in the bundle that changes. Without them, npm resolves newer patch versions than the upstream bundle.
 
 `fast-xml-parser` 5.7.0 replaced its entity handling. Only `window.deck._WMSLayer` (WMS `GetCapabilities`) reaches the XML parser; Maps doesn't use it. With the options `@loaders.gl/xml` passes, 5.5.11 and 5.12.1 return the same result for WMS capabilities XML with predefined, numeric and DOCTYPE entities, attributes, namespaces and CDATA.
 
