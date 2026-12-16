@@ -27,7 +27,8 @@ export * from '@deck.gl/mapbox';
 export * from '@deck.gl/maplibre';
 export * from '@deck.gl/widgets';
 
-// h3-js is not bundled (same as upstream): it resolves to globalThis.h3 when a page loads it.
+// h3-js is not bundled (same as upstream). build.mjs resolves it to `globalThis.h3 || {}` once, when this
+// bundle loads, so h3-js must be loaded before it; loading h3-js later has no effect. Same check as upstream.
 H3HexagonLayer._checkH3Lib = () => {
 	const installHelp =
 		'include the <script src="https://unpkg.com/h3-js@^4.0.0"></script> tag before the deck.gl script tag. https://deck.gl/docs/api-reference/geo-layers/h3-hexagon-layer';
