@@ -3,7 +3,6 @@ dist
 
 code/*.bat
 code/package-lock.json
-package-lock.json
 
 # Per-developer Claude Code permission grants (local only)
 .claude/settings.local.json

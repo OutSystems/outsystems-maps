@@ -109,22 +109,25 @@ jobs:
             - name: Checkout PR merge ref
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            # Node 24 (volta pin in package.json). No npm cache and npm install
-            # instead of npm ci: this repo gitignores package-lock.json — same
-            # recipe as template-ts-build-project.yaml.
+            # Node 24 (volta pin in package.json).
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version: 24
+                  cache: npm
 
             - name: Install dependencies
-              run: npm install
+              # npm ci installs exactly the committed lockfile with integrity
+              # checks; --ignore-scripts blocks lifecycle script execution
+              # during install (Sonar S8543/S6505).
+              run: npm ci --ignore-scripts
 
             - name: Build the library
               # createProduction emits the platform-neutral dist/OutSystemsMaps.js
               # (npm run build also runs lintfix/lint, which mutate sources —
-              # the PR gate only needs the bundle).
+              # the PR gate only needs the bundle). --no-install: npx may only
+              # use the dependency installed above, never fetch on demand.
               run: |
-                  npx gulp createProduction
+                  npx --no-install gulp createProduction
                   mkdir -p osmaps-build
                   cp -R dist osmaps-build/dist
                   ls -la osmaps-build/dist
@@ -210,16 +213,16 @@ jobs:
                   BROWSER: ${{ matrix.browser }}
               run: |
                   if [ "$RUNNER_OS" = "Linux" ]; then
-                    npx playwright install --with-deps "$BROWSER"
+                    npx --no-install playwright install --with-deps "$BROWSER"
                   else
-                    npx playwright install "$BROWSER"
+                    npx --no-install playwright install "$BROWSER"
                   fi
 
             - name: Install ${{ matrix.browser }} system deps (cache hit)
               if: ${{ runner.os == 'Linux' && steps.pw-cache.outputs.cache-hit == 'true' }}
               env:
                   BROWSER: ${{ matrix.browser }}
-              run: npx playwright install-deps "$BROWSER"
+              run: npx --no-install playwright install-deps "$BROWSER"
 
             - name: Stash apt archives for cache
               if: ${{ runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' }}
@@ -241,7 +244,7 @@ jobs:
               # Tag/title-based selection: every test whose title matches the
               # changed components runs, wherever it lives. An empty pattern
               # (core change) runs the full suite.
-              run: npx playwright test tests/maps --grep "$GREP_PATTERN"
+              run: npx --no-install playwright test tests/maps --grep "$GREP_PATTERN"
 
             - name: Record outcome
               if: always()
@@ -344,16 +347,16 @@ jobs:
                   BROWSER: ${{ matrix.browser }}
               run: |
                   if [ "$RUNNER_OS" = "Linux" ]; then
-                    npx playwright install --with-deps "$BROWSER"
+                    npx --no-install playwright install --with-deps "$BROWSER"
                   else
-                    npx playwright install "$BROWSER"
+                    npx --no-install playwright install "$BROWSER"
                   fi
 
             - name: Install ${{ matrix.browser }} system deps (cache hit)
               if: ${{ runner.os == 'Linux' && steps.pw-cache.outputs.cache-hit == 'true' }}
               env:
                   BROWSER: ${{ matrix.browser }}
-              run: npx playwright install-deps "$BROWSER"
+              run: npx --no-install playwright install-deps "$BROWSER"
 
             - name: Stash apt archives for cache
               if: ${{ runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' }}
@@ -371,7 +374,7 @@ jobs:
                   # Serve this PR's OutSystemsMaps.js via network interception.
                   OSMAPS_LOCAL_BUILD: ${{ github.workspace }}/osmaps-build
                   GREP_PATTERN: ${{ needs.detect.outputs.grep_pattern }}
-              run: npx playwright test tests/maps --grep "$GREP_PATTERN"
+              run: npx --no-install playwright test tests/maps --grep "$GREP_PATTERN"
 
             - name: Record outcome
               if: always()
